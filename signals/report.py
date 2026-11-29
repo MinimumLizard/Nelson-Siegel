@@ -26,7 +26,7 @@ import argparse
 
 from curves import fit as curve_fit
 from pipeline import db
-from signals import (auctions, carry, curve_shape, dealing, execution, executed,
+from signals import (auctions, bills, carry, curve_shape, dealing, execution, executed,
                      liquidity, zscore)
 
 # How far a pair spread has actually come back over the following 10 days,
@@ -156,6 +156,7 @@ def show(conn, obs_date: str, top: int) -> None:
         print(f"funding: {money['rate_pct']:.2f}% "
               f"= {money['bill_pct']:.2f}% 12m bill + {money['spread_bp']:.0f}bp"
               + (f" (bill as of {money['as_of']})" if money["stale_days"] > 1 else ""))
+    _bill_auctions(conn, obs_date)
 
     spreads = spreads_on(conn, obs_date)
     quotes = {row["isin"]: row["mid_yield"] for row in conn.execute(
@@ -344,6 +345,24 @@ def _upcoming_auctions(conn, obs_date, deals) -> None:
     pricing = auctions.describe_pricing(auctions.stored(conn))
     if pricing:
         print(f"  {pricing}")
+
+
+def _bill_auctions(conn, obs_date) -> None:
+    """The week's bill auction: short rates, and what the PDMO refused."""
+    result = bills.latest(conn, obs_date)
+    if not result:
+        return
+    last_sold = bills.latest(conn, obs_date, sold=True) if result["rejected"] else None
+    print(f"bills: {bills.describe_latest(result, last_sold)}")
+    coming = bills.upcoming(conn, obs_date)
+    if coming:
+        amounts = ", ".join(f"{bill['name']} {bill['offered_lkr'] / 1e9:.0f}"
+                            for bill in coming["bills"] if bill["offered_lkr"])
+        print(f"  next: {coming['auction_date']}, Rs {coming['offered_lkr'] / 1e9:.0f}bn "
+              f"offered ({amounts})")
+    test = bills.describe_test(bills.stored(conn))
+    if test:
+        print(f"  tested: {test}")
 
 
 def _curve_shape(conn, obs_date) -> None:

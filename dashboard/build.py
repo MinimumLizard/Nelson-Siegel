@@ -23,7 +23,7 @@ from curves import fit as curve_fit
 from curves import nelson_siegel as ns
 from dashboard import palette
 from pipeline import config, db
-from signals import (auctions, carry, curve_shape, dealing, execution, executed,
+from signals import (auctions, bills, carry, curve_shape, dealing, execution, executed,
                      liquidity, zscore)
 from signals.report import (MAX_TRADEABLE_SPREAD_BP, _expected_capture,
                             entry_gap, reversion_table)
@@ -132,7 +132,20 @@ def gather(conn) -> dict | None:
         "executed": executed.stored(conn),
         "upcoming": auctions.upcoming(conn, obs_date),
         "auction_pricing": auctions.stored(conn),
+        "bills": _bill_data(conn, obs_date),
     }
+
+
+def _bill_data(conn, obs_date) -> dict | None:
+    """The latest bill auction, the last that sold if that one was
+    rejected, the next announced, and the nightly test of them."""
+    result = bills.latest(conn, obs_date)
+    if result is None:
+        return None
+    return {"latest": result,
+            "last_sold": bills.latest(conn, obs_date, sold=True) if result["rejected"] else None,
+            "upcoming": bills.upcoming(conn, obs_date),
+            "tested": bills.stored(conn)}
 
 
 # How stale a print may be and still be carried onto the chart. The gap this
@@ -691,6 +704,71 @@ def _upcoming_card(data) -> str:
             f'</tr></thead><tbody>{rows}</tbody></table></div>{note}')
 
 
+def _bill_card(data) -> str:
+    """The week's Treasury bill auction: yields by tenor, what was taken of
+    what was offered, any outright rejection, and the next auction."""
+    info = data.get("bills")
+    if not info:
+        return ""
+    latest, shown = info["latest"], info["latest"]
+    lead = ""
+    if latest["rejected"]:
+        offered = (f' (Rs {latest["offered_lkr"] / 1e9:.0f}bn offered)'
+                   if latest["offered_lkr"] else "")
+        lead = (f'<p class="tier"><b class="hot">{html.escape(latest["auction_date"])}: '
+                f'every bid rejected{offered}.</b> The PDMO accepted none of the '
+                f'bids it received.</p>')
+        shown = info.get("last_sold")
+    rows = []
+    for bill in (shown or {}).get("bills", []):
+        way = f'{bill["way_pct"]:.2f}' if bill["way_pct"] is not None else "none taken"
+        change = f'{bill["change_bp"]:+.0f}' if bill["change_bp"] is not None else "–"
+        offered = f'{bill["offered_lkr"] / 1e9:.0f}' if bill["offered_lkr"] else "–"
+        taken = (f'{bill["accepted_lkr"] / 1e9:.1f}'
+                 if bill["accepted_lkr"] is not None else "–")
+        cover = (f'{bill["bids_lkr"] / bill["offered_lkr"]:.1f}x'
+                 if bill["bids_lkr"] and bill["offered_lkr"] else "–")
+        rows.append(f'<tr><td>{bill["name"]}</td><td>{way}</td><td>{change}</td>'
+                    f'<td>{offered}</td><td>{taken}</td><td>{cover}</td></tr>')
+    table = ""
+    if rows:
+        caption = ("" if shown is latest else
+                   f'<p class="tier">The last auction that sold, '
+                   f'{html.escape(shown["auction_date"])}:</p>')
+        table = (f'{caption}<div class="card"><table><thead><tr><th>bill</th>'
+                 f'<th>yield %</th><th title="against the previous auction, bp">chg</th>'
+                 f'<th title="Rs bn">offered</th><th title="Rs bn">taken</th>'
+                 f'<th title="bids over the amount offered">bids</th></tr></thead>'
+                 f'<tbody>{"".join(rows)}</tbody></table></div>'
+                 f'<p class="foot">Amounts in Rs bn · chg is the yield\'s change '
+                 f'against the previous auction, bp · bids is bids over the '
+                 f'amount offered.</p>')
+    notes = []
+    coming = info.get("upcoming")
+    if coming:
+        amounts = ", ".join(f'{bill["name"]} {bill["offered_lkr"] / 1e9:.0f}'
+                            for bill in coming["bills"] if bill["offered_lkr"])
+        notes.append(f'<b>Next:</b> {html.escape(coming["auction_date"])}, '
+                     f'Rs {coming["offered_lkr"] / 1e9:.0f}bn offered ({amounts}).')
+    twelve = next((bill for bill in (shown or {}).get("bills", [])
+                   if bill["tenor_days"] == 364 and bill["way_pct"] is not None), None)
+    funding = data.get("funding")
+    if twelve and funding:
+        notes.append(f'The 12-month auction yield, {twelve["way_pct"]:.2f}%, against '
+                     f'{funding["bill_pct"]:.2f}% for 12-month bills traded in the '
+                     f'market, which is what the funding tile uses.')
+    test = bills.describe_test(info.get("tested") or {})
+    if test:
+        notes.append(f'<b>Tested on trades.</b> Bill results are public the moment '
+                     f'they print, so the question was whether bonds take days to '
+                     f'catch up. Measured on executed trades, {html.escape(test)}.')
+    foot = "".join(f'<p class="foot">{note}</p>' for note in notes)
+    return (f'<h2>Treasury bills — the weekly auction</h2>'
+            f'<p class="tier">The government\'s cost of 3-, 6- and 12-month money, '
+            f'auctioned every week. Results to {html.escape(latest["auction_date"])}.'
+            f'</p>{lead}{table}{foot}')
+
+
 def _dealing_note(data) -> str:
     """What the `deal` column is and how far it has been from the truth."""
     deals = data.get("dealing")
@@ -999,6 +1077,8 @@ def render(data, fragment: bool = False) -> str:
      bid-offer on both legs costs. Read it as where the curve's steepness
      sits against its own recent range, for decisions made on other grounds.
      <code>python -m signals.validate</code> reprints the test as history grows.</p>
+
+  {_bill_card(data)}
 
   <p class="foot">A bond's raw distance from the curve is not a signal: some
      bonds sit permanently cheap. Each is scored against <b>its own</b> trailing

@@ -348,3 +348,29 @@ def test_an_announcement_without_an_amount_still_renders(seeded):
     seeded.commit()
     page = build.render(build.gather(seeded))
     assert "<h2>Upcoming auction</h2>" in page      # the day itself still counts
+
+
+def _bill_auction(conn, day, kind, accepted, way, previous, bids=2 * 10**10):
+    for tenor, isin in ((91, "LKA09127B263"), (364, "LKA36427K265")):
+        db.upsert_bill_auction(conn, day, kind, None, {
+            "isin": isin, "tenor_days": tenor, "offered_lkr": 2 * 10**10,
+            "bids_lkr": bids, "accepted_lkr": accepted, "way_pct": way,
+            "previous_way_pct": previous}, "t")
+
+
+def test_the_bill_card_shows_the_week_and_names_a_rejection(seeded):
+    latest = seeded.execute("SELECT MAX(obs_date) d FROM curve_fits").fetchone()["d"]
+    earlier = (pd.Timestamp(latest) - pd.Timedelta(days=7)).date().isoformat()
+    _bill_auction(seeded, earlier, "auction", 10**10, 9.95, 9.93)
+    _bill_auction(seeded, latest, "auction", 0, None, None, bids=None)
+    seeded.commit()
+    page = " ".join(build.render(build.gather(seeded)).split())
+    assert "Treasury bills — the weekly auction" in page
+    assert f"{latest}: every bid rejected (Rs 40bn offered)." in page
+    # The yields shown are the last auction that actually sold.
+    assert f"The last auction that sold, {earlier}:" in page
+    assert "<td>12m</td><td>9.95</td><td>+2</td>" in page
+
+
+def test_no_bill_card_without_bill_auctions(seeded):
+    assert "Treasury bills" not in build.render(build.gather(seeded))

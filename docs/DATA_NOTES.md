@@ -409,6 +409,49 @@ volume-weighted. Two facts about its availability shape the code:
 The rate moved from 8.04% to 9.75% over the sample, so carry is not a
 constant either.
 
+## Treasury bill auction releases (PDF)
+
+Two index sections, laid out like the bond ones and read by the same
+index parser (`scrape_index.parse_auction_index`, English links only):
+`result-treasury-bills` and `treasury-bills-issuances`. From December 2025
+to November 2026 they held 52 results, 51 phase II notes and 52
+announcements; every auction had an announcement except 10 December 2025,
+which was never posted in English. All 155 English files parse.
+
+Three shapes share one title, "TREASURY BILL AUCTION HELD ON <date>":
+
+* **the auction**: a table, one row per bill. pdfplumber breaks its grid
+  into fragments (single cells come out as tables of their own), so
+  `pipeline/parse_bill_auction.py` reads the page text instead, where each
+  bill is its tenor and five values followed by its ISIN;
+* **the phase II note**, posted a day later: prose, ISINs and yields in a
+  sentence, the amount raised as one total never split by bill. Wording
+  varies: "no further subscription was made under phase II" (25 March
+  2026) for a phase II of nothing, and "Yield Rate 9.24%" with no "of" (9
+  September 2026);
+* **an outright rejection**, so far only 25 November 2026: "the Issuer
+  has decided not to accept any bids received under this auction", with no
+  table. It is stored against the bills its announcement offered.
+
+Hazards, all real:
+
+* The index title can carry the posting date rather than the auction's:
+  18 November's phase II note is listed as "HELD ON 19 November". The
+  auction date is read from the headline inside the PDF.
+* In the 8 April 2026 announcement one digit of "10,000" sits 5 points
+  below its row, and at pdfplumber's default line tolerance (3) the row
+  reads "1 ,000". Text is extracted at a tolerance of 6, which reads every
+  file correctly, and the amounts must add up to the printed total.
+* Two untitled "Download" links on the 2026 results page: one a
+  byte-identical copy of a titled file, the other not in English. Both are
+  skipped like any other link without "English".
+
+Three cross-checks held on every file: each auction table's bills add up
+to its Total row, which the parser enforces (and the same for an
+announcement's amounts); each phase II yield equals the auction's for the
+same ISIN; and every auction's "Last Auction" column equals the previous
+auction's "Current".
+
 ## The quote-to-trade gap moves, and that is the finding
 
 On days a bond both quoted and traded, the executed weighted-average yield

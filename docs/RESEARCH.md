@@ -2,7 +2,8 @@
 
 *Research note, 29 November 2026. Data: the PDMO's published quote sheets
 and trade summaries, 1 December 2025 to 27 November 2026 (244 trading days,
-59 bonds, 2,768 bond-days with an executed trade), plus 18 bond auctions.*
+59 bonds, 2,768 bond-days with an executed trade), plus 18 bond auctions
+and 52 Treasury bill auctions.*
 
 ## The question
 
@@ -41,6 +42,7 @@ every idea below had to pass all three:
 | Freshly auctioned bonds run cheap | 5bp on the screen; **1.5 to 3bp** on trades, t 0.5 to 1.1 | Small and unproven. Page wording corrected |
 | Near-identical "twin" bonds | Deviations exceed one switch's cost on **0 to 3%** of days | No arbitrage |
 | T-bills lead bonds | Correlations of +0.02, −0.14 and +0.19 at 3, 6 and 12 months: no consistent sign | No |
+| Bonds lag the weekly bill auction | Bonds move with the bill result the week *before* (rank correlation **+0.39**). Trading them the bill's way after the result: **−2.9bp**, t −0.7, 42 auctions | No. The bills follow the bonds. See section 9 |
 | Better curve models | Best alternative is 7 to 11% better on left-out bonds, and no better on trades | Production curve kept |
 | Carry plus roll per year of duration | Rank correlation with realised return per duration +0.03 to +0.07, t under 0.5, sign flips between halves | Unconfirmed in one year |
 | Risk off the screen | Executed yields move **1.7 to 2.1 times** as much as the screen | Screen-based risk understates it. Now on the page |
@@ -219,6 +221,54 @@ the parser stored the accepted amounts as yields: 60,000%, 80,000% and
 rejects any "yield" outside 0 to 40%, and the database re-reads any
 release stored with one, so the next nightly run repairs it.
 
+## 9. Treasury bill auctions (added 29 November)
+
+Bill auctions were the first item on the list below: weekly, public the
+moment they print, and a plausible place for a slow market to lag. The
+results and announcements are now in the pipeline (`bill_auctions`, from
+December 2025): 52 auctions, 51 phase II notes, and one auction, 25
+November 2026, where the PDMO accepted none of the bids.
+
+The event is the bill move: each auction's yields less the previous
+auction's, averaged over the 3-, 6- and 12-month bills. The response is
+the median bond's change in executed yield over a window around it, in
+trading days, with the auction on day 0:
+
+| rank correlation of the bill move with bonds' move | executed | screen |
+|---|---|---|
+| the week before (−5 to −1) | **+0.39** (n 43) | +0.39 (n 50) |
+| around the result (−1 to +1) | +0.39 (n 46) | +0.26 (n 51) |
+| the week after (+1 to +5) | +0.07 (n 45) | **+0.25** (n 51) |
+
+Bill yields follow the bond market. Bonds have usually moved before the
+auction prints, the result lands with the move that's already happened,
+and afterwards there is nothing left on trades. Positioning in bonds the
+bill's way from the day after the result to a week after the auction
+earned −2.9bp on average (right 50% of the time, t −0.7, 42 auctions with
+a bill move), and +0.0bp without the May–June sell-off. The only thing
+still moving afterwards is the screen, which is the one-day lag of
+section 1 again.
+
+How much the PDMO refuses tells the same story. In 23 of the 51 auctions
+that sold it took less than 90% of what it offered. Bonds had risen a
+median 2bp in yield in the week before those, against 0.5bp before a
+filled auction, and were flat after.
+
+The 25 November rejection fits that pattern, though one event proves
+nothing. Executed yields rose a median 29bp in the week before: the
+10.85%2036A went from 12.00% on 18 November to 12.38% on the 23rd. The
+day after the rejection, trades were mixed: the median bond 2.5bp lower,
+the 2036A at 12.29%, 9bp below its last trade, the 2030s a little higher.
+
+The 12-month auction yield also checks the funding rate in section 7's
+carry. It sat a median 2bp above the 12-month bill in the secondary
+market the day before (0.6bp since July), so the two agree and the
+funding rate is unchanged.
+
+The page now shows the week's auction (yields, change, what was taken of
+what was offered, any rejection) and the next one announced. It also
+prints this test, remeasured nightly.
+
 ## What the model does now
 
 * **`deal` column** (16 November): where each bond should actually trade,
@@ -231,18 +281,21 @@ release stored with one, so the next nightly run repairs it.
   far yields move.
 * **Upcoming auctions**: listed as soon as they're announced, with dealing
   levels and how auctions have priced against the secondary market.
-* **`python -m signals.validate`** reruns sections 1 to 4: lead-lag, the
-  on-trades test, screen-versus-executed risk, and auction pricing.
+* **Bill auctions** (section 9): the week's result and the next auction,
+  with the test of whether bonds follow them, remeasured nightly.
+* **`python -m signals.validate`** reruns sections 1 to 4 and 9: lead-lag,
+  the on-trades test, screen-versus-executed risk, auction pricing and the
+  bill-auction test.
 
 ## What could work
 
 None of this says an edge is impossible. It says this data doesn't contain
 one. The places to look next:
 
-1. **Data the dealers don't have first.** Weekly T-bill auction results and
-   Central Bank policy announcements are public the moment they're
-   released, and a slow market may take days to reprice after a surprise.
-   That's an event study, and it needs those feeds added to the pipeline.
+1. **Data the dealers don't have first.** Weekly T-bill auction results
+   are now in and tested (section 9): bonds don't lag them. Central Bank
+   policy announcements are the other candidate. They come about eight
+   times a year, so a year of them is too few to test on its own.
 2. **Intraday prices.** Dealer runs, broker screens, or exchange-traded debt
    on the CSE would let the model see the market as it moves, not a day
    later.

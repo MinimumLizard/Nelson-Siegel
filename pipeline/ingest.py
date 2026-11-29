@@ -14,6 +14,9 @@ falling back to maturity date for bonds no auction release covers.
 Amended daily summaries simply overwrite: files are processed
 oldest-posted first, so the amended file, posted later, wins the upsert.
 
+Treasury bill auctions (announcements, then results) come last: they
+share nothing with the bond side and are stored in their own table.
+
 Raw files are cached under data/raw/<index-year>/<uuid>.<ext> and never
 modified; re-running any ingest re-reads the cache, so the whole database
 can always be rebuilt offline with the network untouched.
@@ -24,8 +27,8 @@ import logging
 from dataclasses import dataclass
 from string import ascii_uppercase
 
-from pipeline import (config, db, fetch, isin, parse_auction, parse_daily,
-                      parse_trade_summary, scrape_index, series)
+from pipeline import (config, db, fetch, isin, parse_auction, parse_bill_auction,
+                      parse_daily, parse_trade_summary, scrape_index, series)
 from pipeline.parse_daily import ParseError
 
 log = logging.getLogger(__name__)
@@ -44,6 +47,8 @@ INDEX_SOURCES = [
     ("trade-summary", config.TRADE_SUMMARY_INDEX_URLS, scrape_index.parse_trade_summary_index),
     ("bond-issuance", config.BOND_ISSUANCE_INDEX_URLS, scrape_index.parse_issuance_index),
     ("bond-auction", config.BOND_AUCTION_INDEX_URLS, scrape_index.parse_auction_index),
+    ("bill-issuance", config.BILL_ISSUANCE_INDEX_URLS, scrape_index.parse_bill_issuance_index),
+    ("bill-auction", config.BILL_AUCTION_INDEX_URLS, scrape_index.parse_bill_auction_index),
 ]
 
 
@@ -101,9 +106,12 @@ def build_worklist() -> list[WorkItem]:
     # summaries (last) need those labels to resolve their quotes. Volumes
     # and trade summaries in between contribute further ISINs. Within a
     # kind, oldest first, so an amended report overwrites its original
-    # rather than the other way round.
+    # rather than the other way round. Bills touch none of that and go
+    # last, announcements before results: an auction where every bid was
+    # rejected is recorded against the bills its announcement offered.
     kind_order = {"bond_issuance": 0, "bond_auction": 1, "volumes": 2,
-                  "trade_summary": 3, "daily_summary": 4}
+                  "trade_summary": 3, "daily_summary": 4,
+                  "bill_issuance": 5, "bill_auction": 6}
     items.sort(key=lambda item: (kind_order[item.entry.kind],
                                  item.entry.posted_date or item.entry.label_date
                                  or dt.date.min))
@@ -331,9 +339,69 @@ def _ingest_auction(conn, item: WorkItem, path, raw_ref):
     return iso, f"{parsed.kind}: {len(parsed.bonds)} bonds ({labelled} with a series label)"
 
 
+def _ingest_bill_announcement(conn, item: WorkItem, path, raw_ref):
+    """Bill auction announcement -> what will be offered, bill by bill."""
+    parsed = parse_bill_auction.parse_announcement(path)
+    iso = parsed.auction_date.isoformat()
+    settlement = parsed.settlement_date.isoformat() if parsed.settlement_date else None
+    db.clear_bill_auction(conn, raw_ref)
+    for bill in parsed.bills:
+        db.upsert_bill_auction(conn, iso, "announced", settlement, bill, raw_ref)
+    offered = sum(bill["offered_lkr"] or 0 for bill in parsed.bills)
+    return iso, (f"bill announcement: {len(parsed.bills)} bills, "
+                 f"Rs {offered / 1e9:,.0f}bn offered")
+
+
+def _ingest_bill_auction(conn, item: WorkItem, path, raw_ref):
+    """Bill auction result, phase II note or outright rejection -> rows.
+
+    A rejection release names no bills, so its rows are the bills the
+    announcement offered, each with nothing accepted. Without an
+    announcement on file there is nothing to attach the rejection to; the
+    file is then left failed, and retried on the next run.
+    """
+    parsed = parse_bill_auction.parse(path)
+    iso = parsed.auction_date.isoformat()
+    settlement = parsed.settlement_date.isoformat() if parsed.settlement_date else None
+    kind, bills = parsed.kind, parsed.bills
+    if kind == "rejected":
+        announced = conn.execute(
+            """SELECT isin, tenor_days, maturity_date, offered_lkr, settlement_date
+                 FROM bill_auctions WHERE auction_date = ? AND kind = 'announced'""",
+            (iso,)).fetchall()
+        if not announced:
+            raise ParseError("every bid was rejected, and no announcement on file "
+                             "says which bills were offered")
+        bills = [{"isin": row["isin"], "tenor_days": row["tenor_days"],
+                  "maturity_date": (dt.date.fromisoformat(row["maturity_date"])
+                                    if row["maturity_date"] else None),
+                  "offered_lkr": row["offered_lkr"], "accepted_lkr": 0}
+                 for row in announced]
+        settlement = settlement or announced[0]["settlement_date"]
+        kind = "auction"
+    # Cleared only now, so a rejection that cannot be stored yet leaves
+    # whatever an earlier read of this file wrote.
+    db.clear_bill_auction(conn, raw_ref)
+    for bill in bills:
+        db.upsert_bill_auction(conn, iso, kind, settlement, bill, raw_ref)
+    if parsed.kind == "rejected":
+        return iso, f"bill auction: every bid rejected ({len(bills)} bills offered)"
+    if kind == "phase2":
+        raised = ("nothing" if parsed.raised_lkr == 0 else
+                  f"Rs {parsed.raised_lkr / 1e9:,.1f}bn" if parsed.raised_lkr else "an amount")
+        plural = "s" if len(bills) != 1 else ""
+        return iso, f"bill phase II: {raised} raised across {len(bills)} bill{plural}"
+    accepted = sum(bill["accepted_lkr"] or 0 for bill in bills)
+    offered = sum(bill["offered_lkr"] or 0 for bill in bills)
+    return iso, (f"bill auction: Rs {accepted / 1e9:,.1f}bn accepted of "
+                 f"Rs {offered / 1e9:,.0f}bn offered, {len(bills)} bills")
+
+
 INGESTERS = {
     "bond_issuance": _ingest_announcement,
     "bond_auction": _ingest_auction,
+    "bill_issuance": _ingest_bill_announcement,
+    "bill_auction": _ingest_bill_auction,
     "volumes": _ingest_volumes,
     "daily_summary": _ingest_daily_summary,
     "trade_summary": _ingest_trade_summary,

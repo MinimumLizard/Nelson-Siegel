@@ -1,15 +1,15 @@
 # Nelson-Siegel — Sri Lanka government bond relative value
 
 Ingests Sri Lanka PDMO secondary-market data — Treasury bond two-way quotes,
-per-ISIN traded volumes, per-ISIN executed trades and primary auction
-results — into a SQLite database (`pipeline/`), then fits a yield curve to
+per-ISIN traded volumes, per-ISIN executed trades, and primary auction
+results for bonds and for the weekly Treasury bills — into a SQLite database (`pipeline/`), then fits a yield curve to
 every day and measures how far each bond sits from it (`curves/`), and
 ranks rich/cheap and switch candidates from those residuals (`signals/`).
 
 **All three stages are complete** — data layer, curves, signals — and the
 whole chain runs itself daily; see "The data updates itself" below.
 
-Three report families are ingested (details and quirks in
+These reports are ingested (details and quirks in
 `docs/DATA_NOTES.md`):
 
 | report | format | what it carries |
@@ -19,6 +19,8 @@ Three report families are ingested (details and quirks in
 | Secondary Market Trade Summary | PDF | per-ISIN executed trades: OHLC + wavg yield, volume, trade count |
 | Treasury Bond Auction press releases | PDF | auction ISIN, series label, weighted average yield, amounts offered/bid/accepted |
 | Treasury Bond issuance announcements | PDF | ISIN, series label, **date of issue, coupon payment dates, accrued interest**, amount offered — and which bonds are currently being auctioned |
+| Treasury Bill auction results | PDF | weekly 3/6/12-month bills: ISIN, amounts offered/bid/accepted, weighted average yield this auction and last; the phase II follow-up; outright rejections |
+| Treasury Bill issue announcements | PDF | the next bill auction: ISINs, amount offered per bill, auction and settlement dates |
 
 The archive reaches back to **1 Dec 2025** (the site publishes nothing older
 under these sections). A full backfill on 2026-09-18 ingested **631 files**
@@ -191,7 +193,15 @@ rupees**.
   `deal_ref`.
 * **auctions** — primary auction / issuance-window results: `auction_date`,
   `isin`, `kind`, `settlement_date`, `way_pct`, `offered_lkr`, `bids_lkr`
-  (bids ÷ offered = bid-to-cover), `accepted_lkr`.
+  (bids ÷ offered = bid-to-cover), `accepted_lkr`. Bonds only.
+* **bill_auctions** — Treasury bill auctions, one row per bill per stage:
+  `auction_date`, `isin` (LKA…, encodes tenor and maturity), `kind`
+  ('announced' | 'auction' | 'phase2'), `tenor_days`, `maturity_date`,
+  `settlement_date`, `offered_lkr`, `bids_lkr`, `accepted_lkr`, `way_pct`,
+  `previous_way_pct`. An auction where every bid was rejected is stored
+  against the bills its announcement offered, with `accepted_lkr` = 0. A
+  phase II note prints only its total, so `accepted_lkr` there is set only
+  for a single bill or a phase II that raised nothing.
 * **curve_fits** — one fitted curve per day: `beta0` (long-run level),
   `beta1` (slope; `beta0+beta1` is the short end), `beta2` (curvature),
   `lambda_years`, `n_quotes`, `rmse_bp`, and the daily honesty check
@@ -496,6 +506,18 @@ announced auction with each bond's dealing level until its result arrives
 against the bond's own next trade they clear at the market (median +1bp, 47
 bond-auctions), so there is no discount for buying at the auction rather
 than in the secondary market that day.
+
+### Treasury bill auctions
+
+Every week the PDMO auctions 3-, 6- and 12-month bills. The page shows the
+latest result (yields and their change, what was taken of what was
+offered, and an outright rejection when there is one, as on 25 November
+2026) and the next auction announced (`signals/bills.py`). Tested as a
+signal for bonds, it isn't one: bonds move the bills' way in the week
+*before* the auction (rank correlation +0.39), and trading them the bills'
+way after the result has made −2.9bp (t −0.7, 42 auctions). The bills
+follow the bond market. The test is remeasured nightly; see
+[docs/RESEARCH.md](docs/RESEARCH.md), section 9.
 
 ## Curve shape: 2s5s, 2s8s, 2s10s, 2s12s
 

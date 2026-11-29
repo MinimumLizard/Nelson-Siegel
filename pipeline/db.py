@@ -58,6 +58,33 @@ CREATE TABLE IF NOT EXISTS auctions (
     PRIMARY KEY (auction_date, isin, kind)
 );
 
+-- Treasury BILL auctions (91, 182 and 364 days), one row per bill per
+-- stage. Kept apart from `auctions` on purpose: that table is bonds only,
+-- and everything that reads it (the curve, the on-the-run flags, the
+-- upcoming-auction card) assumes a bond. See pipeline/parse_bill_auction.py.
+--   kind 'announced': posted a few days ahead; offered_lkr only.
+--   kind 'auction'  : the result. An auction where every bid was turned
+--                     down is stored too, one row per bill announced, with
+--                     accepted_lkr = 0 and no yield: the rejection is news.
+--   kind 'phase2'   : the follow-up sale at the auction's yields. The PDMO
+--                     prints only the TOTAL raised, so accepted_lkr is set
+--                     only when one bill was on offer or nothing was sold.
+CREATE TABLE IF NOT EXISTS bill_auctions (
+    auction_date     TEXT NOT NULL,
+    isin             TEXT NOT NULL,   -- LKA...: encodes tenor and maturity
+    kind             TEXT NOT NULL,   -- 'announced' | 'auction' | 'phase2'
+    tenor_days       INTEGER,         -- 91 | 182 | 364
+    maturity_date    TEXT,
+    settlement_date  TEXT,
+    offered_lkr      INTEGER,
+    bids_lkr         INTEGER,         -- bids_lkr / offered_lkr = bid-to-cover
+    accepted_lkr     INTEGER,
+    way_pct          REAL,            -- weighted average yield, percent
+    previous_way_pct REAL,            -- the previous auction's, as printed
+    raw_ref          TEXT,
+    PRIMARY KEY (auction_date, isin, kind)
+);
+
 -- One row per (day, bond, source). For source='pdmo_daily' the yield/price
 -- columns come from the daily summary published ON obs_date and volume_lkr
 -- from the volumes file covering obs_date.
@@ -218,7 +245,7 @@ CREATE TABLE IF NOT EXISTS signal_stats (
 CREATE TABLE IF NOT EXISTS files (
     url           TEXT PRIMARY KEY,
     sha256        TEXT,
-    file_type     TEXT,   -- 'daily_summary' | 'volumes' | 'trade_summary'
+    file_type     TEXT,   -- the index kind: 'daily_summary', 'bill_auction', ...
     report_date   TEXT,   -- the observation date the file covers
     posted_date   TEXT,   -- the date on the index row it was listed under
     downloaded_at TEXT,
@@ -480,6 +507,40 @@ def clear_auction(conn, raw_ref):
     """Forget what a previous parse of this release wrote."""
     conn.execute("DELETE FROM auctions WHERE raw_ref = ?", (raw_ref,))
     conn.execute("DELETE FROM observations WHERE source='auction' AND raw_ref = ?", (raw_ref,))
+
+
+def upsert_bill_auction(conn, auction_date, kind, settlement_date, bill, raw_ref):
+    """One bill from one bill-auction document (replace on re-parse).
+
+    `bill` is a dict as pipeline/parse_bill_auction.py returns it; keys a
+    document does not provide (bids in an announcement, say) are NULL.
+    """
+    maturity = bill.get("maturity_date")
+    conn.execute(
+        """INSERT INTO bill_auctions (auction_date, isin, kind, tenor_days,
+                                      maturity_date, settlement_date, offered_lkr,
+                                      bids_lkr, accepted_lkr, way_pct,
+                                      previous_way_pct, raw_ref)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(auction_date, isin, kind) DO UPDATE SET
+               tenor_days       = excluded.tenor_days,
+               maturity_date    = excluded.maturity_date,
+               settlement_date  = excluded.settlement_date,
+               offered_lkr      = excluded.offered_lkr,
+               bids_lkr         = excluded.bids_lkr,
+               accepted_lkr     = excluded.accepted_lkr,
+               way_pct          = excluded.way_pct,
+               previous_way_pct = excluded.previous_way_pct,
+               raw_ref          = excluded.raw_ref""",
+        (auction_date, bill["isin"], kind, bill.get("tenor_days"),
+         maturity.isoformat() if maturity else None, settlement_date,
+         bill.get("offered_lkr"), bill.get("bids_lkr"), bill.get("accepted_lkr"),
+         bill.get("way_pct"), bill.get("previous_way_pct"), raw_ref))
+
+
+def clear_bill_auction(conn, raw_ref):
+    """Forget what a previous parse of this bill document wrote."""
+    conn.execute("DELETE FROM bill_auctions WHERE raw_ref = ?", (raw_ref,))
 
 
 def record_file(conn, url, **fields):

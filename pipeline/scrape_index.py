@@ -35,7 +35,7 @@ log = logging.getLogger(__name__)
 class IndexEntry:
     """One downloadable file discovered on an index page."""
     url: str
-    kind: str                    # 'daily_summary' | 'volumes' | 'trade_summary'
+    kind: str                    # 'daily_summary' | 'volumes' | 'trade_summary' | 'bond_auction' | ...  (see ingest.INGESTERS)
     label_date: date | None      # date carried by the link text / row, if any
     posted_date: date | None     # the "> DD.MM.YYYY" date of the index row
     amended: bool = False        # True for "Amended Daily Summary Report"
@@ -148,7 +148,7 @@ def parse_trade_summary_index(html: bytes | str) -> list[IndexEntry]:
     return entries
 
 
-def parse_auction_index(html: bytes | str) -> list[IndexEntry]:
+def parse_auction_index(html: bytes | str, kind: str = "bond_auction") -> list[IndexEntry]:
     """One year's bond-auction page -> the English press releases.
 
     Each auction is published in English, Sinhala and Tamil under near
@@ -157,6 +157,13 @@ def parse_auction_index(html: bytes | str) -> list[IndexEntry]:
     sense: once as the competitive result and once as the issuance-window
     follow-up, under the SAME title — those are genuinely different
     documents and both are kept; the parser tells them apart by content.
+
+    The Treasury BILL pages, results and announcements alike, are laid out
+    the same way, so they are read by this function too, under their own
+    `kind` (see parse_bill_auction_index). Their few untitled "Download"
+    links are skipped like any other link without "English" in it. Of the
+    two on the 2026 results page, one was a byte-identical copy of a file
+    listed with a title and the other was not in English.
     """
     soup = BeautifulSoup(html, "html.parser")
     body = soup.select_one(".page-template--body__content") or soup
@@ -175,10 +182,20 @@ def parse_auction_index(html: bytes | str) -> list[IndexEntry]:
             continue
         seen.add(href)
         row_text = dates.collapse_ws(anchor.parent.get_text(" ", strip=True))
-        entries.append(IndexEntry(href, "bond_auction",
+        entries.append(IndexEntry(href, kind,
                                   dates.parse_spelled(label),
                                   dates.parse_dmy(row_text)))
     return entries
+
+
+def parse_bill_auction_index(html: bytes | str) -> list[IndexEntry]:
+    """One year's Treasury bill results page -> the English releases."""
+    return parse_auction_index(html, kind="bill_auction")
+
+
+def parse_bill_issuance_index(html: bytes | str) -> list[IndexEntry]:
+    """One year's Treasury bill announcements page -> the English ones."""
+    return parse_auction_index(html, kind="bill_issuance")
 
 
 def parse_issuance_index(html: bytes | str) -> list[IndexEntry]:
