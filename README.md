@@ -2,7 +2,8 @@
 
 Ingests Sri Lanka PDMO secondary-market data — Treasury bond two-way quotes,
 per-ISIN traded volumes, per-ISIN executed trades, and primary auction
-results for bonds and for the weekly Treasury bills — into a SQLite database (`pipeline/`), then fits a yield curve to
+results for bonds and for the weekly Treasury bills — plus the Central Bank's
+policy rate, into a SQLite database (`pipeline/`), then fits a yield curve to
 every day and measures how far each bond sits from it (`curves/`), and
 ranks rich/cheap and switch candidates from those residuals (`signals/`).
 
@@ -21,6 +22,7 @@ These reports are ingested (details and quirks in
 | Treasury Bond issuance announcements | PDF | ISIN, series label, **date of issue, coupon payment dates, accrued interest**, amount offered — and which bonds are currently being auctioned |
 | Treasury Bill auction results | PDF | weekly 3/6/12-month bills: ISIN, amounts offered/bid/accepted, weighted average yield this auction and last; the phase II follow-up; outright rejections |
 | Treasury Bill issue announcements | PDF | the next bill auction: ISINs, amount offered per bill, auction and settlement dates |
+| Central Bank policy rates (CBSL Economic Data Library) | HTML table | the Overnight Policy Rate and the corridor around it (deposit and lending facility rates), each business day from January 2024 |
 
 The archive reaches back to **1 Dec 2025** (the site publishes nothing older
 under these sections). A full backfill on 2026-09-18 ingested **631 files**
@@ -194,6 +196,10 @@ rupees**.
 * **auctions** — primary auction / issuance-window results: `auction_date`,
   `isin`, `kind`, `settlement_date`, `way_pct`, `offered_lkr`, `bids_lkr`
   (bids ÷ offered = bid-to-cover), `accepted_lkr`. Bonds only.
+* **policy_rates** — the Central Bank's rates, one row per business day:
+  `obs_date`, `opr_pct` (Overnight Policy Rate, from 27 November 2024),
+  `sdfr_pct` and `slfr_pct` (the corridor's floor and ceiling),
+  `fetched_at`. Decisions are read as the days these change.
 * **bill_auctions** — Treasury bill auctions, one row per bill per stage:
   `auction_date`, `isin` (LKA…, encodes tenor and maturity), `kind`
   ('announced' | 'auction' | 'phase2'), `tenor_days`, `maturity_date`,
@@ -518,6 +524,25 @@ signal for bonds, it isn't one: bonds move the bills' way in the week
 way after the result has made −2.9bp (t −0.7, 42 auctions). The bills
 follow the bond market. The test is remeasured nightly; see
 [docs/RESEARCH.md](docs/RESEARCH.md), section 9.
+
+### The Central Bank's policy rate
+
+The page shows the Overnight Policy Rate as a tile, lists its changes
+with what bonds did around each, and the report prints it beside the
+bills (`signals/policy.py`). On the two changes inside the bond data
+(+100bp on 26 May 2026, +25bp on 20 November 2026), executed trades moved
++37bp and +21bp on the day while the PDMO quote sheet barely moved until
+the next. So on the day of a change and the day after, the page and
+report warn that the screen and the `deal` column predate it.
+
+The rates come from the CBSL's Economic Data Library
+(`pipeline/policy_rates.py`), because cbsl.gov.lk itself refuses
+requests from data centres. The nightly update fetches them after the
+PDMO files; if the library is unreachable the run carries on, and the
+freshness step prints a note once the newest rate is more than 8 days
+old. Only changes are visible: a review that held the rate leaves no
+trace in the daily series. See [docs/RESEARCH.md](docs/RESEARCH.md),
+section 10.
 
 ## Curve shape: 2s5s, 2s8s, 2s10s, 2s12s
 

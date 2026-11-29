@@ -70,3 +70,14 @@ def test_the_command_exits_non_zero_when_stale(conn, monkeypatch):
     with pytest.raises(SystemExit) as stopped:
         freshness.main()
     assert stopped.value.code == 1
+
+
+def test_a_quiet_policy_feed_is_a_note_and_never_a_failure(tmp_path):
+    from pipeline import policy_rates
+    conn = db.connect(tmp_path / "f.sqlite")
+    today = dt.date(2026, 11, 30)
+    assert "no Central Bank policy rates" in freshness.policy_note(conn, today)
+    policy_rates.store(conn, {"2026-11-27": {"opr_pct": 9.0}})
+    assert freshness.policy_note(conn, today) is None
+    note = freshness.policy_note(conn, dt.date(2026, 12, 10))
+    assert note.startswith("note: the newest Central Bank policy rate is for 2026-11-27, 13 days ago")

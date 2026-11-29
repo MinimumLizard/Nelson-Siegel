@@ -85,6 +85,17 @@ CREATE TABLE IF NOT EXISTS bill_auctions (
     PRIMARY KEY (auction_date, isin, kind)
 );
 
+-- The Central Bank's policy rates, one row per day its data library
+-- publishes them (business days). See pipeline/policy_rates.py; decisions
+-- are read from the days the rate changed, in signals/policy.py.
+CREATE TABLE IF NOT EXISTS policy_rates (
+    obs_date   TEXT PRIMARY KEY,
+    opr_pct    REAL,   -- Overnight Policy Rate, from 27 November 2024
+    sdfr_pct   REAL,   -- Standing Deposit Facility Rate: the corridor's floor
+    slfr_pct   REAL,   -- Standing Lending Facility Rate: its ceiling
+    fetched_at TEXT
+);
+
 -- One row per (day, bond, source). For source='pdmo_daily' the yield/price
 -- columns come from the daily summary published ON obs_date and volume_lkr
 -- from the volumes file covering obs_date.

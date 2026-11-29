@@ -840,3 +840,51 @@ A bond whose print is dated the scoring day is never carried, even when the
 curve has not been refit to include it yet. That is a same-day trade waiting
 on a refit, and calling it "carried forward" would mislabel it in the one
 direction this mark exists to prevent. A test caught that case.
+
+## The Central Bank's policy rates: the site refuses us, its data library doesn't
+
+cbsl.gov.lk answers **403 "Not Allowed"** to every request from this
+pipeline's environment: the home page, the policy-rates page, even
+robots.txt, from requests and from a real (headless) browser alike. The
+response comes from the bank's own AWS load balancer behind CloudFront
+(`server: awselb/2.0`, `x-cache: Error from cloudfront`), not from any
+proxy of ours, so it is a block on the requesting network, and a GitHub
+runner is almost certainly refused too. It is not something to work
+around.
+
+The CBSL's **Economic Data Library** at `www.cbsl.lk/eResearch` is open.
+Under Daily → Open Market Operations it publishes:
+
+* "Policy Rates - Overnight Policy Rate (OPR)", from 29 November 2024;
+* "Repo/Standing Deposit Facility - Rate" (SDFR) and "Reverse
+  Repo/Standing Lending Facility - Rate" (SLFR), the corridor, from
+  before 2024.
+
+It is an ASP.NET form in three steps. `pipeline/policy_rates.py` replays
+it in five requests: load the form; post it back with frequency Daily
+(code `D`), which adds the date boxes (dates as `yyyy-mm-dd`); tick the
+subject, found by its label, and press Next, which redirects to
+`SelectItems.aspx?R=...`; call that page's `getDataItemsAll` web method
+for the series list (an XML dataset of Id and Name) and pick the three by
+name; post the ids in `hdf_SelectedItemValues`, which redirects to
+`Search_Result.aspx?R=...`, an HTML table `#ContentPlaceHolder1_grdResult`
+with one row per series and one column per calendar day.
+
+Quirks seen:
+
+* Weekends and holidays are blank cells, and so are a few business days in
+  the OPR alone (27 December 2024, 20 and 22 January 2025, among others)
+  while the corridor has values. A blank is a gap, not a change.
+* "9" for 9.00 (23 November 2026).
+* On 1 April 2024 alone the corridor reads 9.00/10.00% between
+  8.50/9.50% on either side. No decision was taken; `signals/policy.py`
+  undoes a one-day slip like that before reading changes.
+* The series is the rate in force each day, so a change is dated by the
+  first day the new rate appears. Six are found: 26 March 2024, 24 July
+  2024, 27 November 2024, 22 May 2025, 26 May 2026 and 20 November 2026.
+  The four up to May 2025 match the decisions reported at the time (the
+  March and July 2024 cuts, the switch to the OPR in November 2024, the
+  May 2025 cut). The two in 2026 rest on this series alone, and line up
+  with the bill auctions that week (docs/RESEARCH.md, section 10). A
+  review that held the rate leaves no trace.
+

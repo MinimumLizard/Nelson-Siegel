@@ -24,7 +24,7 @@ from curves import nelson_siegel as ns
 from dashboard import palette
 from pipeline import config, db
 from signals import (auctions, bills, carry, curve_shape, dealing, execution, executed,
-                     liquidity, zscore)
+                     liquidity, policy, zscore)
 from signals.report import (MAX_TRADEABLE_SPREAD_BP, _expected_capture,
                             entry_gap, reversion_table)
 
@@ -133,7 +133,23 @@ def gather(conn) -> dict | None:
         "upcoming": auctions.upcoming(conn, obs_date),
         "auction_pricing": auctions.stored(conn),
         "bills": _bill_data(conn, obs_date),
+        "policy": _policy_data(conn, obs_date),
     }
+
+
+def _policy_data(conn, obs_date) -> dict | None:
+    """The policy rate in force, its recent changes with what bonds did
+    around them, and whether the screen is still catching up with one."""
+    rates = policy.current(conn, obs_date)
+    if rates is None:
+        return None
+    history = policy.events(conn)
+    moves = {row["obs_date"]: row for row in history.to_dict("records")}
+    changes = [change for change in policy.decisions(conn) if change["obs_date"] <= obs_date]
+    recent = policy.recent_change(conn, obs_date)
+    return {"rates": rates, "changes": changes[-6:], "moves": moves,
+            "recent": recent,
+            "warning": policy.describe_recent(recent, history, obs_date) if recent else None}
 
 
 def _bill_data(conn, obs_date) -> dict | None:
@@ -485,7 +501,7 @@ h2 { font-size: 15px; margin: 32px 0 10px; }
         /* Wide tables scroll inside their card rather than pushing the whole
            page sideways on a phone. */
         overflow-x: auto; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(124px, 1fr));
          gap: 10px; margin-bottom: 22px; }
 .tile .label { color: var(--muted); font-size: 12px; }
 .tile .value { font-size: 25px; margin-top: 2px; letter-spacing: -0.02em; }
@@ -769,6 +785,56 @@ def _bill_card(data) -> str:
             f'</p>{lead}{table}{foot}')
 
 
+def _policy_warning(data) -> str:
+    """A banner on the day or two after a policy change, while the screen
+    and the deal column still predate it."""
+    warning = (data.get("policy") or {}).get("warning")
+    if not warning:
+        return ""
+    return (f'<p class="tier"><b class="hot">Policy rate change.</b> '
+            f'{html.escape(warning[0].upper() + warning[1:])}.</p>')
+
+
+def _policy_card(data) -> str:
+    """The Central Bank's recent changes, with what trades and the screen
+    did around each one inside the bond data."""
+    info = data.get("policy")
+    if not info or not info["changes"]:
+        return ""
+
+    def bp(value):
+        return "–" if value is None or value != value else f"{value:+.0f}"
+
+    rows, later = [], []
+    for change in reversed(info["changes"]):
+        move = info["moves"].get(change["obs_date"], {})
+        rate = (f'{change["opr_pct"]:.2f}' if change["opr_pct"] is not None
+                else f'{change["sdfr_pct"]:.2f}–{change["slfr_pct"]:.2f}')
+        rows.append(f'<tr><td style="white-space:nowrap">{html.escape(change["obs_date"])}</td>'
+                    f'<td style="white-space:nowrap">{rate}</td><td>{change["change_bp"]:+.0f}</td>'
+                    f'<td>{bp(move.get("trades_day_bp"))}</td><td>{bp(move.get("screen_day_bp"))}</td></tr>')
+        after = move.get("trades_after_bp")
+        if after is not None and after == after:
+            later.append(f'{bp(after)}bp after {html.escape(change["obs_date"])}')
+    first = data["coverage"]["first"]
+    week = (f' Over the following week trades moved a further {"; ".join(later)}.'
+            if later else "")
+    return (f'<h2>Central Bank policy rate — its changes</h2>'
+            f'<p class="tier">The rate every other rate is priced off. Each row is a day '
+            f'it changed; a review that held it leaves no trace in the published series.</p>'
+            f'<div class="card"><table><thead><tr><th>date</th>'
+            f'<th title="the OPR, or the corridor before the OPR began">rate %</th>'
+            f'<th>chg</th><th title="median bond, the day before to the day, bp">trades</th>'
+            f'<th title="the same on the PDMO quote sheet">screen</th>'
+            f'</tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
+            f'<p class="foot">chg is the change in the rate, bp · trades and screen are the '
+            f'median bond\'s change in yield on the day, bp, from the bond data, which '
+            f'starts {html.escape(first)}.{week} On each change in it, trades moved on the '
+            f'day while the quote sheet only moved the next. Too few changes to call that '
+            f'a pattern; the table grows with them. Source: the Central Bank\'s Economic '
+            f'Data Library, read nightly.</p>')
+
+
 def _dealing_note(data) -> str:
     """What the `deal` column is and how far it has been from the truth."""
     deals = data.get("dealing")
@@ -878,7 +944,14 @@ def render(data, fragment: bool = False) -> str:
         gap_note = f'trades vs quote mid, last {gap["window_days"]}d'
     else:
         gap_value, gap_note = "–", "too few trades to measure"
-    tiles = [
+    rates = (data.get("policy") or {}).get("rates")
+    policy_tile = []
+    if rates and rates["opr_pct"] is not None:
+        change = rates["last_change"]
+        policy_tile = [("policy rate", f'{rates["opr_pct"]:.2f}<span style="font-size:15px">%</span>',
+                        "OPR" + (f' · {change["change_bp"]:+.0f}bp on {change["obs_date"]}'
+                                 if change else ""))]
+    tiles = policy_tile + [
         ("core book", f'{len(core)}',
          f'benchmarks trading · Rs {core_turnover:.0f}bn in {liquidity.WINDOW_DAYS} days'),
         ("funding", fund_value, fund_note),
@@ -981,6 +1054,7 @@ def render(data, fragment: bool = False) -> str:
      Sri Lanka PDMO published data</p>
 
   <div class="tiles">{tile_html}</div>
+  {_policy_warning(data)}
 
   <div class="card">
     {curve_svg(data)}
@@ -1079,6 +1153,8 @@ def render(data, fragment: bool = False) -> str:
      <code>python -m signals.validate</code> reprints the test as history grows.</p>
 
   {_bill_card(data)}
+
+  {_policy_card(data)}
 
   <p class="foot">A bond's raw distance from the curve is not a signal: some
      bonds sit permanently cheap. Each is scored against <b>its own</b> trailing

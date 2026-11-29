@@ -54,8 +54,30 @@ def problems(conn, today: dt.date) -> list[str]:
     return out
 
 
+def policy_note(conn, today: dt.date) -> str | None:
+    """A note, never a failure, when the Central Bank's rates go quiet.
+
+    The bond data does not depend on them, so a quiet policy feed does not
+    fail the run. It is still printed here, because the page then shows an
+    old rate as if it were today's.
+    """
+    row = conn.execute("SELECT MAX(obs_date) AS d FROM policy_rates").fetchone()
+    if not row or not row["d"]:
+        return "note: no Central Bank policy rates have been fetched yet"
+    age = (today - dt.date.fromisoformat(row["d"])).days
+    if age > MAX_AGE_DAYS:
+        return (f"note: the newest Central Bank policy rate is for {row['d']}, "
+                f"{age} days ago (the bond data does not depend on it)")
+    return None
+
+
 def main() -> None:
-    found = problems(db.connect(), dt.datetime.now(dt.UTC).date())
+    conn = db.connect()
+    today = dt.datetime.now(dt.UTC).date()
+    note = policy_note(conn, today)
+    if note:
+        print(note)
+    found = problems(conn, today)
     for line in found:
         print(f"STALE: {line}")
     if found:

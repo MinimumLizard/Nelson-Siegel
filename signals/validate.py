@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from pipeline import db
-from signals import auctions, bills, curve_shape, dealing, execution, executed, zscore
+from signals import auctions, bills, curve_shape, dealing, execution, executed, policy, zscore
 
 HORIZONS = (5, 10, 20)
 BUCKETS = [-np.inf, -3, -2, -1, 1, 2, 3, np.inf]
@@ -467,6 +467,34 @@ def bill_test(conn) -> None:
                   f"after {part['after_bp'].median():>+5.1f}bp  (n {len(part)})")
 
 
+def policy_test(conn) -> None:
+    """Each policy-rate change inside the bond data: what trades and the
+    screen did before it, on the day, the day after and the week after."""
+    changes = policy.decisions(conn)
+    if not changes:
+        return
+    print(f"\nPOLICY RATE CHANGES: {len(changes)} since {changes[0]['obs_date']} "
+          f"(a review that held the rate leaves no trace)")
+    for change in changes:
+        rate = (f"OPR {change['opr_pct']:.2f}%" if change["opr_pct"] is not None
+                else f"corridor {change['sdfr_pct']:.2f}-{change['slfr_pct']:.2f}%")
+        print(f"  {change['obs_date']}  {change['change_bp']:+5.0f}bp  {rate}")
+    history = policy.events(conn)
+    if history.empty:
+        return
+    print("  median bond's change in yield around each change inside the bond data, bp"
+          "\n  (trades / screen; windows in trading days, the change on day 0)")
+    labels = {"before": "-5..-1", "day": "-1..0", "next": "0..+1", "after": "+1..+5"}
+    print("  " + " " * 18 + "".join(f"{label:>16}" for label in labels.values()))
+    for row in history.to_dict("records"):
+        cells = []
+        for window in labels:
+            trades, screen = row[f"trades_{window}_bp"], row[f"screen_{window}_bp"]
+            cells.append(f"{trades:+6.0f} / {screen:+5.0f}" if trades == trades and screen == screen
+                         else f"{'-':>14}")
+        print(f"  {row['obs_date']} {row['change_bp']:+5.0f}bp" + "".join(f"{cell:>16}" for cell in cells))
+
+
 def main() -> None:
     argparse.ArgumentParser(description=__doc__).parse_args()
     conn = db.connect()
@@ -499,6 +527,7 @@ def main() -> None:
     executed_test(conn)
     auction_test(conn)
     bill_test(conn)
+    policy_test(conn)
     curve_shape_test(conn)
     auction_cycle(conn)
     execution_gap(conn)

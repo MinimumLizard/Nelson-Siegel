@@ -27,7 +27,7 @@ import argparse
 from curves import fit as curve_fit
 from pipeline import db
 from signals import (auctions, bills, carry, curve_shape, dealing, execution, executed,
-                     liquidity, zscore)
+                     liquidity, policy, zscore)
 
 # How far a pair spread has actually come back over the following 10 days,
 # per z threshold. NOT a constant: `signals.run` measures it from the stored
@@ -145,6 +145,7 @@ def show(conn, obs_date: str, top: int) -> None:
     deals = dealing.forecast(conn, obs_date)
     if deals:
         print(f"dealing: {describe_dealing(deals, obs_date)}")
+    _policy_rate(conn, obs_date)
     tested = executed.stored(conn)
     for label, line in (("rich/cheap", executed.describe_capture(tested)),
                         ("risk", executed.describe_risk(tested))):
@@ -345,6 +346,18 @@ def _upcoming_auctions(conn, obs_date, deals) -> None:
     pricing = auctions.describe_pricing(auctions.stored(conn))
     if pricing:
         print(f"  {pricing}")
+
+
+def _policy_rate(conn, obs_date) -> None:
+    """The Central Bank's rate, and a warning on the days the screen has not
+    caught up with a change to it."""
+    rates = policy.current(conn, obs_date)
+    if not rates:
+        return
+    print(f"policy: {policy.describe_current(rates, bills.latest(conn, obs_date, sold=True))}")
+    change = policy.recent_change(conn, obs_date)
+    if change:
+        print(f"  !! {policy.describe_recent(change, policy.events(conn), obs_date)}")
 
 
 def _bill_auctions(conn, obs_date) -> None:
