@@ -374,3 +374,26 @@ def test_the_bill_card_shows_the_week_and_names_a_rejection(seeded):
 
 def test_no_bill_card_without_bill_auctions(seeded):
     assert "Treasury bills" not in build.render(build.gather(seeded))
+
+
+def test_the_policy_rate_shows_as_a_tile_a_table_and_a_decision_day_warning(seeded):
+    from pipeline import policy_rates
+    days = [row["obs_date"] for row in seeded.execute(
+        "SELECT obs_date FROM curve_fits ORDER BY obs_date")]
+    latest = days[-1]
+    policy_rates.store(seeded, {day: ({"opr_pct": 9.0, "sdfr_pct": 8.5, "slfr_pct": 9.5}
+                                      if day == latest else
+                                      {"opr_pct": 8.75, "sdfr_pct": 8.25, "slfr_pct": 9.25})
+                                for day in days})
+    page = " ".join(build.render(build.gather(seeded)).split())
+    assert '<div class="label">policy rate</div><div class="value">9.00' in page
+    assert f"OPR · +25bp on {latest}" in page
+    assert "Central Bank policy rate — its changes" in page
+    # The change is today, so the banner says the screen has not caught up.
+    assert "Policy rate change." in page
+    assert f"raised the policy rate 25bp on {latest}" in page
+
+
+def test_no_policy_pieces_without_policy_rates(seeded):
+    page = build.render(build.gather(seeded))
+    assert "policy rate" not in page and "Policy rate change" not in page

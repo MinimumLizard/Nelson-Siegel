@@ -1,7 +1,8 @@
 """Polite HTTP: the only module that talks to the network.
 
-Every download in the pipeline goes through `polite_get`, which enforces the
-politeness rules from config.py in one place:
+Every download in the pipeline goes through `polite_get` (or `polite_post`,
+for the one source that is a form), which enforce the politeness rules from
+config.py in one place:
 
   * a shared requests.Session with an honest User-Agent,
   * a mandatory pause between consecutive requests (module-level bookkeeping,
@@ -80,11 +81,28 @@ def _reject_if_not_content(response: requests.Response) -> None:
 
 def polite_get(url: str) -> requests.Response:
     """GET a URL with delay + retries. Raises after MAX_RETRIES failures."""
+    return _polite("GET", url)
+
+
+def polite_post(url: str, data: dict | None = None,
+                json: dict | None = None) -> requests.Response:
+    """POST a form (`data`) or JSON body with the same delay, retries and
+    checks as a GET.
+
+    Only the Central Bank's data library needs it: its pages are an
+    ASP.NET form that is stepped through by posting it back, with the
+    session cookie the shared session keeps (see pipeline/policy_rates.py).
+    """
+    return _polite("POST", url, data=data, json=json)
+
+
+def _polite(method: str, url: str, **body) -> requests.Response:
     last_error: Exception | None = None
     for attempt in range(config.MAX_RETRIES):
         _wait_politely()
         try:
-            response = _session.get(url, timeout=config.REQUEST_TIMEOUT_SECONDS)
+            response = _session.request(method, url,
+                                        timeout=config.REQUEST_TIMEOUT_SECONDS, **body)
             response.raise_for_status()
             _reject_if_not_content(response)
             return response
@@ -92,11 +110,11 @@ def polite_get(url: str) -> requests.Response:
             last_error = error
             backoff = 2 ** (attempt + 1)  # 2s, 4s, 8s, 16s
             log.warning(
-                "GET %s failed (attempt %d/%d): %s — retrying in %ds",
-                url, attempt + 1, config.MAX_RETRIES, error, backoff,
+                "%s %s failed (attempt %d/%d): %s — retrying in %ds",
+                method, url, attempt + 1, config.MAX_RETRIES, error, backoff,
             )
             time.sleep(backoff)
-    raise RuntimeError(f"GET {url} failed after {config.MAX_RETRIES} attempts") from last_error
+    raise RuntimeError(f"{method} {url} failed after {config.MAX_RETRIES} attempts") from last_error
 
 
 def download_file(url: str, destination: Path) -> bool:

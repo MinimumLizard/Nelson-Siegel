@@ -2,8 +2,9 @@
 
 *Research note, 29 November 2026. Data: the PDMO's published quote sheets
 and trade summaries, 1 December 2025 to 27 November 2026 (244 trading days,
-59 bonds, 2,768 bond-days with an executed trade), plus 18 bond auctions
-and 52 Treasury bill auctions.*
+59 bonds, 2,768 bond-days with an executed trade), plus 18 bond auctions,
+52 Treasury bill auctions and the Central Bank's daily policy rates from
+January 2024.*
 
 ## The question
 
@@ -42,6 +43,7 @@ every idea below had to pass all three:
 | Freshly auctioned bonds run cheap | 5bp on the screen; **1.5 to 3bp** on trades, t 0.5 to 1.1 | Small and unproven. Page wording corrected |
 | Near-identical "twin" bonds | Deviations exceed one switch's cost on **0 to 3%** of days | No arbitrage |
 | T-bills lead bonds | Correlations of +0.02, −0.14 and +0.19 at 3, 6 and 12 months: no consistent sign | No |
+| Bonds lag a policy rate change | Trades moved **+37bp** and **+21bp** on the day of the two changes in the data; the screen moved −3 and +3bp, and moved the next day (+42, +11) | Two events: a description. The page now warns on decision days. See section 10 |
 | Bonds lag the weekly bill auction | Bonds move with the bill result the week *before* (rank correlation **+0.39**). Trading them the bill's way after the result: **−2.9bp**, t −0.7, 42 auctions | No. The bills follow the bonds. See section 9 |
 | Better curve models | Best alternative is 7 to 11% better on left-out bonds, and no better on trades | Production curve kept |
 | Carry plus roll per year of duration | Rank correlation with realised return per duration +0.03 to +0.07, t under 0.5, sign flips between halves | Unconfirmed in one year |
@@ -255,10 +257,12 @@ median 2bp in yield in the week before those, against 0.5bp before a
 filled auction, and were flat after.
 
 The 25 November rejection fits that pattern, though one event proves
-nothing. Executed yields rose a median 29bp in the week before: the
-10.85%2036A went from 12.00% on 18 November to 12.38% on the 23rd. The
-day after the rejection, trades were mixed: the median bond 2.5bp lower,
-the 2036A at 12.29%, 9bp below its last trade, the 2030s a little higher.
+nothing. Executed yields rose a median 29bp in the week before, and most
+of that was the Central Bank raising its policy rate 25bp on 20 November
+(section 10): the 10.85%2036A went from 12.00% on 18 November to 12.38%
+on the 23rd. The day after the rejection, trades were mixed: the median
+bond 2.5bp lower, the 2036A at 12.29%, 9bp below its last trade, the
+2030s a little higher.
 
 The 12-month auction yield also checks the funding rate in section 7's
 carry. It sat a median 2bp above the 12-month bill in the secondary
@@ -268,6 +272,45 @@ funding rate is unchanged.
 The page now shows the week's auction (yields, change, what was taken of
 what was offered, any rejection) and the next one announced. It also
 prints this test, remeasured nightly.
+
+## 10. Central Bank policy rate changes (added 29 November)
+
+The second item on the list below. The Central Bank's own site refuses
+this pipeline (its CloudFront answers 403 to every data-centre request),
+but its Economic Data Library publishes the Overnight Policy Rate (OPR)
+and the corridor around it for every business day, and the pipeline now
+reads it nightly (`pipeline/policy_rates.py`). A decision shows as a day
+the rate changed; a review that held the rate leaves no trace.
+
+Six changes since January 2024, two of them inside the bond data:
+
+| change | rate | trades, day | screen, day | trades, next day | screen, next day | trades, week after |
+|---|---|---|---|---|---|---|
+| 26 May 2026 | OPR +100bp to 8.75% | **+37bp** | −3bp | +0bp | **+42bp** | +27bp |
+| 20 Nov 2026 | OPR +25bp to 9.00% | **+21bp** | +3bp | +7bp | +11bp | not yet |
+
+(median change in yield across the bonds that traded, or were quoted, on
+both days; 3 to 6 bonds traded in each window.)
+
+The Central Bank announces before the market opens, so the decision day's
+trades already reflect it. The quote sheet published that afternoon does
+not: it moved the next day, fully after the 100bp hike and by half after
+the 25bp one. That is section 1's lag at its largest,
+and a decision day is when it matters most. The `deal` column is built on
+the screen, so it predates the decision too. The page now shows the policy
+rate as a tile, the changes with the trades and screen beside them, and a
+warning on the day of a change and the day after, while the screen is
+still behind.
+
+After the 100bp hike the market kept going: bonds traded another 27bp
+higher over the following week. One event can't say whether that was
+slow repricing or more news. Two changes in a year are a description, not
+a test; the table grows with each decision, and
+`python -m signals.validate` prints it.
+
+The rate also explains the bill section's two big weeks. The 26 May bill
+auction's 118 to 143bp jump came the day of the 100bp hike, and the
+sell-off before the 25 November rejection followed the 20 November hike.
 
 ## What the model does now
 
@@ -283,9 +326,12 @@ prints this test, remeasured nightly.
   levels and how auctions have priced against the secondary market.
 * **Bill auctions** (section 9): the week's result and the next auction,
   with the test of whether bonds follow them, remeasured nightly.
-* **`python -m signals.validate`** reruns sections 1 to 4 and 9: lead-lag,
-  the on-trades test, screen-versus-executed risk, auction pricing and the
-  bill-auction test.
+* **Policy rate** (section 10): the OPR as a tile, its changes with what
+  trades and the screen did, and a warning on a decision day that the
+  screen and the `deal` column predate it.
+* **`python -m signals.validate`** reruns sections 1 to 4, 9 and 10:
+  lead-lag, the on-trades test, screen-versus-executed risk, auction
+  pricing, the bill-auction test and the policy-rate changes.
 
 ## What could work
 
@@ -294,8 +340,9 @@ one. The places to look next:
 
 1. **Data the dealers don't have first.** Weekly T-bill auction results
    are now in and tested (section 9): bonds don't lag them. Central Bank
-   policy announcements are the other candidate. They come about eight
-   times a year, so a year of them is too few to test on its own.
+   policy changes are in too (section 10). Trades react the same day and
+   the screen a day later, but two changes are too few to test whether
+   anything is left to trade after the first day.
 2. **Intraday prices.** Dealer runs, broker screens, or exchange-traded debt
    on the CSE would let the model see the market as it moves, not a day
    later.
