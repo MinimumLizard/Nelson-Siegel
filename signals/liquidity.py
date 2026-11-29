@@ -204,7 +204,8 @@ def describe(facts: dict | None) -> str:
     if facts["is_benchmark"]:
         auctioned = f"auctioned {facts['last_auction']}"
         if facts["post_auction"]:
-            auctioned += f", {facts['days_since_auction']}d ago — still in the cheap window"
+            auctioned += (f", {facts['days_since_auction']}d ago — inside the window "
+                          "that has sat cheap on the screen")
         parts.append(auctioned)
     if facts["bid_to_cover"]:
         parts.append(f"last cover {facts['bid_to_cover']:.1f}x")

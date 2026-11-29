@@ -56,11 +56,17 @@ posted at an administered 13.00/12.00 every day, 100bp wide. Each file's
 
 ## The data updates itself
 
-A scheduled GitHub Action (`.github/workflows/daily-update.yml`) runs every
-day at 20:00 UTC on GitHub's own servers: it fetches whatever the PDMO has
-published since the last run, parses it, refreshes the watched bonds' charts
-and commits the result back to this repository. Nothing needs to be running
-on your machine.
+A scheduled GitHub Action (`.github/workflows/daily-update.yml`) runs twice a
+day on GitHub's own servers, at 20:00 and 02:00 UTC (GitHub starts scheduled
+runs hours late, so the second bounds the delay): it fetches whatever the
+PDMO has published since the last run, parses it, refreshes the watched
+bonds' charts and commits the result back to this repository. Nothing needs
+to be running on your machine.
+
+The last step fails the run if the newest quote sheet or trade summary that
+actually parsed is more than 8 days old (`pipeline/freshness.py`). Every
+other failure was already loud; that one, the PDMO going quiet or a link
+label changing so a report is skipped, used to finish green.
 
 Each run also leaves `data/reports/signals.txt` — the day's core book as
 plain text — so the current state can be read straight from the repository
@@ -115,7 +121,8 @@ python -m curves.fit --calibrate               # re-choose lambda, then refit al
 
 python -m signals.run                          # rebuild rich/cheap + switch signals
 python -m signals.report                       # today's ranked candidates vs costs
-python -m signals.validate                     # does the signal predict reversion?
+python -m signals.validate                     # does each signal pay, on the screen and on trades?
+python research/curve_models.py                # seven yield curves, scored out of sample
 
 pytest                                         # offline: runs against committed fixtures
 
@@ -467,6 +474,28 @@ quotes do tend to follow trades (after trades printed 15bp or more above
 the screen, quotes rose an average 8bp over the next five days, 73% of the
 time, against no drift otherwise), but a fitted forecast of that did worse
 than "no change" out of sample, so nothing on the page uses it.
+
+### What the screen's signals are worth on trades
+
+`docs/RESEARCH.md` tests every idea for an edge in this data against
+executed trades, out of sample and net of costs. The short version: the
+screen runs about a day behind the trades (a day's screen move correlates
++0.56 with the previous day's trades; trades don't follow the screen), and
+nearly every apparent mispricing was the screen catching up. Scored on
+trades and net of the market, the core book's rich/cheap z-score has been
+worth +0.2bp over ten days. Executed yields also move 1.7 to 2.1 times as
+far as the screen, so risk measured off the screen understates it.
+`signals/executed.py` remeasures both every night and the page prints them
+beside the core book.
+
+### Auctions
+
+The PDMO announces auctions two to four days ahead. The page lists an
+announced auction with each bond's dealing level until its result arrives
+(`signals/auctions.py`). Against the screen, auctions look 20bp cheap;
+against the bond's own next trade they clear at the market (median +1bp, 47
+bond-auctions), so there is no discount for buying at the auction rather
+than in the secondary market that day.
 
 ## Curve shape: 2s5s, 2s8s, 2s10s, 2s12s
 

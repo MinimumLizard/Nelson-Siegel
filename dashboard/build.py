@@ -23,7 +23,8 @@ from curves import fit as curve_fit
 from curves import nelson_siegel as ns
 from dashboard import palette
 from pipeline import config, db
-from signals import carry, curve_shape, dealing, execution, liquidity, zscore
+from signals import (auctions, carry, curve_shape, dealing, execution, executed,
+                     liquidity, zscore)
 from signals.report import (MAX_TRADEABLE_SPREAD_BP, _expected_capture,
                             entry_gap, reversion_table)
 
@@ -128,6 +129,9 @@ def gather(conn) -> dict | None:
         "hidden": len(spreads) - len(tradeable),
         "curve_shape": curve_shape.on(conn, obs_date),
         "curve_history": curve_shape.history(conn),
+        "executed": executed.stored(conn),
+        "upcoming": auctions.upcoming(conn, obs_date),
+        "auction_pricing": auctions.stored(conn),
     }
 
 
@@ -641,6 +645,52 @@ def _core_rows(core, spreads, facts, money=None, quotes=None, deals=None) -> str
     return "".join(out)
 
 
+def _executed_note(data) -> str:
+    """What the gap/z columns have been worth on executed trades, and how
+    much the screen understates how far yields move. Measured nightly."""
+    figures = data.get("executed") or {}
+    parts = []
+    capture = executed.describe_capture(figures)
+    if capture:
+        parts.append(f'<b>Tested on trades.</b> The <b>gap</b> and <b>z</b> columns '
+                     f'describe the screen, and the screen lags the market by about a '
+                     f'day, so much of what reverts there is the screen catching up. '
+                     f'Measured instead {html.escape(capture).replace("&gt;=", "≥")}. '
+                     f'A switch costs 5 to 17bp '
+                     f'to put on, so read the ordering as a description of the screen, '
+                     f'not as a trade.')
+    risk = executed.describe_risk(figures)
+    if risk:
+        parts.append(f'<b>Risk.</b> The screen is smoothed as well as late: '
+                     f'{html.escape(risk)}. A risk figure built on the screen '
+                     f'understates it.')
+    return "".join(f'<p class="foot">{part}</p>' for part in parts)
+
+
+def _upcoming_card(data) -> str:
+    """An announced auction still to come, shown only while there is one."""
+    coming = data.get("upcoming") or []
+    if not coming:
+        return ""
+    levels = ((data.get("dealing") or {}).get("bonds")) or {}
+    rows = []
+    for row in coming:
+        offered = f'{row["offered_lkr"] / 1e9:.0f}' if row["offered_lkr"] else "–"
+        level = levels.get(row["isin"], {}).get("expected_yield")
+        rows.append(f'<tr><td style="white-space:nowrap">{html.escape(row["auction_date"])}</td>'
+                    f'<td>{html.escape(row["series_label"] or row["isin"])}</td>'
+                    f'<td>{offered}</td><td>{f"{level:.2f}" if level else "–"}</td></tr>')
+    rows = "".join(rows)
+    pricing = auctions.describe_pricing(data.get("auction_pricing") or {})
+    note = (f'<p class="foot">Bids go through a primary dealer. Measured over this '
+            f'history, {html.escape(pricing)}. Bid where the bond deals, not where '
+            f'the screen quotes it.</p>' if pricing else "")
+    return (f'<h2>Upcoming auction</h2><div class="card"><table><thead><tr>'
+            f'<th>date</th><th>series</th><th>Rs bn offered</th>'
+            f'<th title="where this bond is expected to trade now">deal level</th>'
+            f'</tr></thead><tbody>{rows}</tbody></table></div>{note}')
+
+
 def _dealing_note(data) -> str:
     """What the `deal` column is and how far it has been from the truth."""
     deals = data.get("dealing")
@@ -865,6 +915,8 @@ def render(data, fragment: bool = False) -> str:
     </div>
   </div>
 
+  {_upcoming_card(data)}
+
   <h2>Core book — auction benchmarks that are actually trading</h2>
   <p class="tier">Cheapest at the top, richest at the bottom. This is the paper
      the PDMO is issuing now and dealers make real prices in, so it is where a
@@ -872,6 +924,7 @@ def render(data, fragment: bool = False) -> str:
      extremes: a benchmark sitting mid-pack is information too.</p>
   <div class="card">{core_table}</div>
   {_dealing_note(data)}
+  {_executed_note(data)}
   <p class="foot"><b>carry</b> is the entry yield less the cost of funding and
      <b>roll</b> the price gain from ageing down the curve, both bp per year;
      <b>per dur</b> is the two together per year of duration. Read that column,
@@ -889,7 +942,8 @@ def render(data, fragment: bool = False) -> str:
      two feeds publish on different clocks · <b>auction</b> is days since this bond
      was last sold, <span class="hot">highlighted</span> inside the
      {liquidity.POST_AUCTION_DAYS}-day window in which freshly auctioned paper
-     has sat about 5bp cheap to its own norm · <b>cover</b> is bids over the
+     has sat about 5bp cheap to its own norm on the screen (1.5 to 3bp on
+     executed trades, and not distinguishable from nothing) · <b>cover</b> is bids over the
      amount offered at that auction, so how much demand the last supply met.</p>
   {_waiting_note(data.get("waiting", []))}
 
