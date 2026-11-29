@@ -50,9 +50,11 @@ jobs:
   update:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # v7 of both run on Node 24; v4 and v5 ran on Node 20, which GitHub
+      # has deprecated and was forcing onto Node 24 with a warning each run.
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
@@ -100,3 +102,9 @@ jobs:
           git diff --cached --quiet && echo "nothing new today" && exit 0
           git commit -m "Daily data update ($(date -u +%Y-%m-%d))"
           git push
+
+      - name: Check the data is still arriving
+        # Last, so that a run which found nothing new still commits whatever
+        # it did before going red. Fails if the newest quote sheet or trade
+        # summary ingested is more than 8 days old: see pipeline/freshness.py.
+        run: python -m pipeline.freshness

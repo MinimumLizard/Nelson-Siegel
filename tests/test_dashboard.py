@@ -310,3 +310,41 @@ def test_the_page_still_builds_before_any_trade_has_been_seen(seeded):
     data = build.gather(seeded)
     assert data["dealing"] is None
     assert ">deal</th>" in build.render(data)
+
+
+def test_an_announced_auction_is_shown_with_its_dealing_level(seeded):
+    latest = seeded.execute("SELECT MAX(obs_date) d FROM curve_fits").fetchone()["d"]
+    after = (pd.Timestamp(latest) + pd.Timedelta(days=5)).date().isoformat()
+    db.upsert_auction(seeded, after, "LKB01136H151", "announced", None, None,
+                      20_000_000_000, None, None, "ann")
+    seeded.commit()
+    page = " ".join(build.render(build.gather(seeded)).split())
+    assert "<h2>Upcoming auction</h2>" in page
+    assert "10.85%2036A" in page and after in page
+
+
+def test_no_auction_card_when_nothing_is_announced(seeded):
+    assert "Upcoming auction" not in build.render(build.gather(seeded))
+
+
+def test_the_core_book_says_what_its_signal_has_been_worth_on_trades(seeded):
+    """The z ordering describes the screen; the page must say what it has
+    been worth on executed trades, and how much the screen understates risk,
+    whenever those have been measured."""
+    for key, value, n in (("executed_capture_bp", 0.2, 1296), ("executed_capture_t", 0.2, 195),
+                          ("executed_vol_bp", 55.0, 14), ("screen_vol_bp", 33.0, 14)):
+        db.store_signal_stat(seeded, key, value, n)
+    seeded.commit()
+    page = " ".join(build.render(build.gather(seeded)).split())
+    assert "Tested on trades." in page and "+0.2bp" in page
+    assert "not distinguishable from nothing" in page
+    assert "1.7x as much as the screen" in page
+
+
+def test_an_announcement_without_an_amount_still_renders(seeded):
+    latest = seeded.execute("SELECT MAX(obs_date) d FROM curve_fits").fetchone()["d"]
+    db.upsert_auction(seeded, latest, "LKB01136H151", "announced", None, None,
+                      None, None, None, "ann")
+    seeded.commit()
+    page = build.render(build.gather(seeded))
+    assert "<h2>Upcoming auction</h2>" in page      # the day itself still counts

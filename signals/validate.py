@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from pipeline import db
-from signals import curve_shape, dealing, execution, zscore
+from signals import auctions, curve_shape, dealing, execution, executed, zscore
 
 HORIZONS = (5, 10, 20)
 BUCKETS = [-np.inf, -3, -2, -1, 1, 2, 3, np.inf]
@@ -334,6 +334,102 @@ def screen_lag(conn) -> None:
     print("  (positive gap = trades printing at higher yields than the screen)")
 
 
+def lead_lag(conn) -> None:
+    """Which leads: the screen or the trades? And is either predictable?
+
+    Market-wide daily changes: the median change in quote mids, and the
+    median change in executed yields among bonds that traded on both days.
+    The screen following yesterday's trades is what makes its own changes
+    look predictable; executed yields showing no such pattern is why that
+    cannot be traded.
+    """
+    mids, traded, _ = dealing.load_gaps(conn)
+    screen = (mids - mids.shift(1)).mul(100).median(axis=1)
+    moved = (traded - traded.shift(1)).mul(100)
+    trades = moved.median(axis=1).where(moved.notna().sum(axis=1) >= 3)
+
+    def corr(a, b):
+        both = pd.concat([a, b], axis=1).dropna()
+        return both.iloc[:, 0].corr(both.iloc[:, 1]), len(both)
+
+    print("\nLEAD-LAG: market-wide daily yield changes, screen against executed")
+    print(f"  {'':<34}{'lag 1':>8}{'lag 2':>8}{'lag 3':>8}")
+    for label, series in (("screen, against its own past", screen),
+                          ("executed, against its own past", trades)):
+        print(f"  {label:<34}" + "".join(f"{corr(series, series.shift(lag))[0]:>+8.2f}"
+                                         for lag in (1, 2, 3)))
+    ahead, n = corr(screen, trades.shift(1))
+    behind, _ = corr(trades, screen.shift(1))
+    print(f"  screen today against trades yesterday   {ahead:+.2f}   (n {n})")
+    print(f"  trades today against screen yesterday   {behind:+.2f}")
+    print(f"  (|correlation| above {2 / np.sqrt(max(n, 1)):.2f} is beyond chance)")
+
+
+def executed_test(conn) -> None:
+    """The rich/cheap z-score scored on executed trades, net of the market.
+    See signals/executed.py for the construction."""
+    frame = executed.backtest(conn)
+    if frame.empty:
+        return
+    print(f"\nRICH/CHEAP ON EXECUTED TRADES: entry at the next trade, exit "
+          f"{executed.HORIZON_DAYS}+ trading days later, net of the market"
+          f"\n  {len(frame)} scored bond-days with both trades")
+    print(f"  {'z at the signal':<16}{'capture':>9}{'median':>9}{'right way':>11}{'n':>7}")
+    buckets = pd.cut(frame["zscore"].abs(), [0, 1, 2, 99],
+                     labels=["|z| < 1", "1 to 2", "2 or more"], right=False)
+    for label, part in frame.groupby(buckets, observed=True):
+        print(f"  {label:<16}{part['capture'].mean():>+9.1f}{part['capture'].median():>+9.1f}"
+              f"{(part['capture'] > 0).mean():>11.0%}{len(part):>7}")
+    days = sorted(frame["obs_date"].unique())
+    cut = days[len(days) // 2]
+    for name, part in (("first half", frame[frame["obs_date"] < cut]),
+                       ("second half", frame[frame["obs_date"] >= cut])):
+        summary = executed.summarise(part)
+        if summary:
+            print(f"  {name}, |z| >= {executed.SIGNAL_Z:g}: {summary['mean_bp']:+.1f}bp, "
+                  f"t {summary['t']:.1f}, right way {summary['right_share']:.0%} "
+                  f"(n {summary['n']})")
+    print("  (capture = bp the bond moved in the signal's favour against the "
+          "market; a switch\n   costs 5 to 17bp to put on)")
+    print(f"\nRISK: sd of yield changes, screen against executed, median over "
+          f"often-traded bonds")
+    for horizon in (1, 5, executed.VOL_HORIZON_DAYS):
+        risk = executed.volatility(conn, horizon)
+        if risk:
+            print(f"  {horizon:>2} trading days: screen {risk['screen_bp']:>5.1f}bp, executed "
+                  f"{risk['executed_bp']:>5.1f}bp, ratio {risk['ratio']:.2f} "
+                  f"({risk['bonds']} bonds)")
+
+
+def auction_test(conn) -> None:
+    """How auctions priced against the bond's own trades around them, and
+    what auctioned bonds did on executed trades afterwards."""
+    frame = auctions.pricing(conn)
+    if frame.empty:
+        return
+    print(f"\nAUCTION PRICING: auction yield less the comparison, bp "
+          f"(+ = the auction was cheaper)\n  {len(frame)} bond-auctions on "
+          f"{frame['auction_date'].nunique()} dates")
+    for column, label in (("vs_same_day_bp", "the same day's trades"),
+                          ("vs_next_trade_bp", "the bond's next trade"),
+                          ("vs_deal_bp", "the deal level the evening before")):
+        summary = auctions.summarise(frame, column)
+        if summary:
+            print(f"  vs {label:<36} median {summary['median_bp']:>+6.1f}  mean "
+                  f"{summary['mean_bp']:>+6.1f}  cheaper {summary['cheaper_share']:.0%}  "
+                  f"(n {summary['n']})")
+    cycle = auctions.cycle(conn)
+    if not cycle.empty:
+        print("  after the auction, on executed trades: the bond against its own "
+              "pre-auction\n  norm, less the same for every other bond, bp")
+        for label in [w[2] for w in auctions.CYCLE_WINDOWS]:
+            part = cycle[cycle["window"] == label]["relative_bp"]
+            if len(part) >= 5:
+                print(f"    {label:<18} mean {part.mean():>+5.1f}  median "
+                      f"{part.median():>+5.1f}  t {part.mean() / part.std() * np.sqrt(len(part)):>+5.2f}"
+                      f"  (n {len(part)})")
+
+
 def main() -> None:
     argparse.ArgumentParser(description=__doc__).parse_args()
     conn = db.connect()
@@ -362,6 +458,9 @@ def main() -> None:
     dispersion(conn)
     dealing_test(conn)
     screen_lag(conn)
+    lead_lag(conn)
+    executed_test(conn)
+    auction_test(conn)
     curve_shape_test(conn)
     auction_cycle(conn)
     execution_gap(conn)

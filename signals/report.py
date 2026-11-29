@@ -26,7 +26,8 @@ import argparse
 
 from curves import fit as curve_fit
 from pipeline import db
-from signals import carry, curve_shape, dealing, execution, liquidity, zscore
+from signals import (auctions, carry, curve_shape, dealing, execution, executed,
+                     liquidity, zscore)
 
 # How far a pair spread has actually come back over the following 10 days,
 # per z threshold. NOT a constant: `signals.run` measures it from the stored
@@ -144,6 +145,12 @@ def show(conn, obs_date: str, top: int) -> None:
     deals = dealing.forecast(conn, obs_date)
     if deals:
         print(f"dealing: {describe_dealing(deals, obs_date)}")
+    tested = executed.stored(conn)
+    for label, line in (("rich/cheap", executed.describe_capture(tested)),
+                        ("risk", executed.describe_risk(tested))):
+        if line:
+            print(f"{label}: {line}")
+    _upcoming_auctions(conn, obs_date, deals)
     money = carry.funding_rate(conn, obs_date)
     if money:
         print(f"funding: {money['rate_pct']:.2f}% "
@@ -249,9 +256,10 @@ def show(conn, obs_date: str, top: int) -> None:
         print("  none today: no current benchmark cleared the trading floor of "
               f"{liquidity.BENCHMARK_MIN_DAYS} days in the last {liquidity.WINDOW_DAYS}")
     if any(facts.get(row["isin"], {}).get("post_auction") for row in core):
-        print("\n  * still inside the post-auction window: over the 16 auctions in "
-              "this data\n    bonds sat about 5bp cheap to their own norm for a "
-              "fortnight afterwards.")
+        print("\n  * still inside the post-auction window: on the screen, freshly "
+              "auctioned\n    bonds have sat about 5bp cheap to their own norm for "
+              "a fortnight; on\n    executed trades it has been 1.5-3bp and not "
+              "distinguishable from nothing.")
     _building(conn, obs_date, facts)
 
     if other:
@@ -318,6 +326,24 @@ def show(conn, obs_date: str, top: int) -> None:
               f"{liquidity.MIN_DAYS_TRADED} of the last {liquidity.WINDOW_DAYS} days.\n"
               "They stay IN the curve — it needs the whole cross-section to have a\n"
               "shape — but a dislocation you cannot deal on is not an opportunity.")
+
+
+def _upcoming_auctions(conn, obs_date, deals) -> None:
+    """Announced auctions still to come, with each bond's dealing level."""
+    coming = auctions.upcoming(conn, obs_date)
+    if not coming:
+        return
+    levels = (deals or {}).get("bonds", {})
+    print("\nUPCOMING AUCTION — bid through a primary dealer")
+    for row in coming:
+        level = levels.get(row["isin"], {}).get("expected_yield")
+        print(f"  {row['auction_date']}  {(row['series_label'] or row['isin']):<14}"
+              + (f"Rs {row['offered_lkr'] / 1e9:>5.0f}bn offered" if row["offered_lkr"]
+                 else f"{'amount not stated':>18}")
+              + (f"   deal level now {level:.2f}" if level else ""))
+    pricing = auctions.describe_pricing(auctions.stored(conn))
+    if pricing:
+        print(f"  {pricing}")
 
 
 def _curve_shape(conn, obs_date) -> None:
