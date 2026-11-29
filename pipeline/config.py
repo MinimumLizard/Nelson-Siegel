@@ -69,6 +69,15 @@ BOND_AUCTION_INDEX_URLS = _by_year("result-treasury-bonds")
 # auctioned — which is what "on the run" means in practice.
 BOND_ISSUANCE_INDEX_URLS = _by_year("treasury-bonds-issuances")
 
+# Treasury BILL auctions (91, 182 and 364 days), held every week. The same
+# two kinds of page as for bonds: results (each auction, then its "phase
+# II" note a day later) and the announcements posted a few days ahead.
+# Bills are not on the bond curve; they are the market's weekly reading of
+# short rates, and a rejected or under-filled auction is news. See
+# pipeline/parse_bill_auction.py and signals/bills.py.
+BILL_AUCTION_INDEX_URLS = _by_year("result-treasury-bills")
+BILL_ISSUANCE_INDEX_URLS = _by_year("treasury-bills-issuances")
+
 # Further PDMO index pages (supplied by the user). Inspection showed both
 # are hub pages with no files of their own, listing the sections above.
 PDMO_EXTRA_INDEX_URLS = {

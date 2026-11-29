@@ -1,8 +1,9 @@
 """`python -m pipeline.update` — incremental backfill for daily use.
 
-Re-scrapes the index pages (cheap: four requests) and ingests only files
-that are not yet parsed ok — new business days, plus any file that failed
-last time and might parse after a fix. Run it as often as you like.
+Re-scrapes the index pages (cheap: one request per section per year) and
+ingests only files that are not yet parsed ok — new business days, plus any
+file that failed last time and might parse after a fix. Run it as often as
+you like.
 """
 
 import logging

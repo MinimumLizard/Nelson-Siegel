@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from pipeline import db
-from signals import auctions, curve_shape, dealing, executed, zscore
+from signals import auctions, bills, curve_shape, dealing, executed, zscore
 
 # Horizon and thresholds the report quotes a signal's worth at. Measured on
 # every rebuild rather than pasted in: the previous figures were taken on a
@@ -67,10 +67,12 @@ def rebuild(conn) -> dict:
     # followed, remeasured so the bands on the page describe today's rule.
     dealing.measure(conn)
     # What the screen's rich/cheap readings have been worth on executed
-    # trades, how much the screen understates risk, and how auctions have
-    # priced against the secondary market. All remeasured, never pasted in.
+    # trades, how much the screen understates risk, how auctions have
+    # priced against the secondary market, and whether bonds follow the
+    # weekly bill auctions. All remeasured, never pasted in.
     executed.measure(conn)
     auctions.measure(conn)
+    bills.measure(conn)
     conn.commit()
     return {"bond_signals": len(bonds), "switch_signals": len(switches),
             "curve_spreads": curve_rows}

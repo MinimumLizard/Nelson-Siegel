@@ -22,7 +22,8 @@ def test_the_new_year_is_added_on_the_first_of_january():
 def test_every_index_section_covers_exactly_the_computed_years():
     expected = list(config.index_years(dt.date.today()))
     for urls in (config.PDMO_INDEX_URLS, config.TRADE_SUMMARY_INDEX_URLS,
-                 config.BOND_AUCTION_INDEX_URLS, config.BOND_ISSUANCE_INDEX_URLS):
+                 config.BOND_AUCTION_INDEX_URLS, config.BOND_ISSUANCE_INDEX_URLS,
+                 config.BILL_AUCTION_INDEX_URLS, config.BILL_ISSUANCE_INDEX_URLS):
         assert sorted(urls) == expected
         # Same URL pattern as before: the year is the last path segment.
         for year, url in urls.items():

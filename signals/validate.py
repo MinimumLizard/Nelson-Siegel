@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from pipeline import db
-from signals import auctions, curve_shape, dealing, execution, executed, zscore
+from signals import auctions, bills, curve_shape, dealing, execution, executed, zscore
 
 HORIZONS = (5, 10, 20)
 BUCKETS = [-np.inf, -3, -2, -1, 1, 2, 3, np.inf]
@@ -430,6 +430,43 @@ def auction_test(conn) -> None:
                       f"  (n {len(part)})")
 
 
+def bill_test(conn) -> None:
+    """Do bonds follow the weekly bill auction, and is there anything left
+    to trade after the result is out?"""
+    traded = bills.events(conn)
+    if traded.empty:
+        return
+    screen = bills.events(conn, source="quote")
+    print(f"\nBILL AUCTIONS: the bill move (yield less the previous auction's, "
+          f"averaged over the bills)\n  against the median bond's move around it, "
+          f"{len(traded)} auctions that sold, {traded['auction_date'].min()} .. "
+          f"{traded['auction_date'].max()}")
+    labels = {"before": "before (-5..-1)", "reaction": "reaction (-1..+1)",
+              "after": "after (+1..+5)"}
+    print("  rank correlation       " + "".join(f"{label:>20}" for label in labels.values()))
+    for name, frame in (("executed trades", traded), ("the screen", screen)):
+        cells = []
+        for window in labels:
+            both = frame[["bill_bp", window + "_bp"]].dropna()
+            cells.append(f"{both['bill_bp'].rank().corr(both[window + '_bp'].rank()):>+14.2f}"
+                         f" (n {len(both):>2})" if len(both) >= 10 else f"{'-':>20}")
+        print(f"  {name:<23}" + "".join(cells))
+    for label, frame in (("all auctions", traded),
+                         ("without 20 May-10 Jun 2026", traded[~traded["auction_date"].between(
+                             "2026-05-20", "2026-06-10")])):
+        summary = bills.summarise(frame)
+        if summary:
+            print(f"  trading bonds the bills' way, +1 to +5, {label:<27} mean "
+                  f"{summary['capture_bp']:>+5.1f}bp  right {summary['right_share']:.0%}  "
+                  f"t {summary['t']:>+5.2f}  (n {summary['n']})")
+    filled = traded.dropna(subset=["fill"])
+    for label, part in (("under-filled (< 90% taken)", filled[filled["fill"] < 0.9]),
+                        ("filled", filled[filled["fill"] >= 0.9])):
+        if len(part) >= 5:
+            print(f"  {label:<27} median bond move before {part['before_bp'].median():>+5.1f}bp, "
+                  f"after {part['after_bp'].median():>+5.1f}bp  (n {len(part)})")
+
+
 def main() -> None:
     argparse.ArgumentParser(description=__doc__).parse_args()
     conn = db.connect()
@@ -461,6 +498,7 @@ def main() -> None:
     lead_lag(conn)
     executed_test(conn)
     auction_test(conn)
+    bill_test(conn)
     curve_shape_test(conn)
     auction_cycle(conn)
     execution_gap(conn)
