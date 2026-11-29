@@ -159,11 +159,23 @@ def _find_field(rows, keyword, converter):
     Pass 1 matches a row's own label, so in a release where every field
     name sits on its own value row nothing can be misattributed. Pass 2
     falls back to the neighbouring rows' text, which is what makes the
-    wrapped layout work.
+    wrapped layout work — but only for rows with NO label of their own
+    first, because a wrapped field's values sit on an unlabelled row. In
+    the 29 January 2026 release "Weighted Average Yield" sat on a row with
+    no values, directly under "Amount Accepted", and its yields on the
+    unlabelled row below. The accepted amounts' row, which has a label of
+    its own, also had "Weighted Average" as a neighbour and was taken
+    first: three yields of 60,000%, 80,000% and 39,062%. Pass 3 keeps the
+    old any-row fallback for a layout that wraps differently.
     """
-    for label_index in (0, 1):
+    def label_of(row, index):
+        return row[0] if index == 0 else row[1]
+
+    for index, unlabelled_only in ((0, False), (1, True), (1, False)):
         for row in rows:
-            if keyword.lower() in row[label_index].lower():
+            if unlabelled_only and row[0]:
+                continue
+            if keyword.lower() in label_of(row, index).lower():
                 return [converter(value) for value in row[2]]
     return None
 
@@ -313,6 +325,21 @@ def parse(path) -> Auction:
     return result
 
 
+# No Sri Lankan government bond has cleared outside this range, and a value
+# outside it is a misread column rather than a yield: the misparse that
+# prompted this stored accepted amounts in Rs mn (60,000) as yields.
+MAX_PLAUSIBLE_YIELD_PCT = 40.0
+
+
+def _plausible_yield(value, path):
+    """`value` if it can be a yield in percent, else None, loudly."""
+    if value is None or 0.0 < value < MAX_PLAUSIBLE_YIELD_PCT:
+        return value
+    log.warning("%s: %r is not a plausible weighted average yield — dropped",
+                path, value)
+    return None
+
+
 def _parse_table(table, result: Auction, path) -> None:
     first_column, isins = _bond_columns(table)
     rows = _field_rows(table, first_column, len(isins))
@@ -323,7 +350,8 @@ def _parse_table(table, result: Auction, path) -> None:
     offered = _find_field(rows, "Amount Offered", _mn) or []
     bids = _find_field(rows, "Bids Received", _mn) or []
     accepted = _find_field(rows, "Amount Accepted", _mn) or []
-    yields = _find_field(rows, "Weighted Average", _to_number) or []
+    yields = [_plausible_yield(value, path)
+              for value in _find_field(rows, "Weighted Average", _to_number) or []]
 
     def pick(values, index):
         return values[index] if index < len(values) else None

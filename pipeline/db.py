@@ -289,6 +289,19 @@ def _repair(conn) -> None:
             conn.execute("UPDATE bonds SET notes = NULL WHERE isin = ?", (row["isin"],))
 
 
+
+    # Auction releases read with the wrapped-label bug (see
+    # parse_auction._find_field) stored amounts as yields. Marking those
+    # files as failed makes the next ingest re-read them with the fixed
+    # parser, which clears and rewrites their rows. Once re-read the
+    # condition is false, so this does nothing on later runs.
+    conn.execute(
+        """UPDATE files SET parse_status = 'failed',
+                            parse_note = 'implausible auction yield: re-read with the fixed parser'
+            WHERE parse_status = 'ok' AND substr(url, -36) IN (
+                  SELECT raw_ref FROM auctions WHERE way_pct >= 40)""")
+
+
 def _migrate(conn) -> None:
     for table, columns in ADDED_COLUMNS.items():
         existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}

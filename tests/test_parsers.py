@@ -220,6 +220,53 @@ def test_auction_table_wrapped_layout():
     assert partial["accepted_lkr"] == 54_791_000_000
 
 
+# The 29 January 2026 release's results table as pdfplumber reads it: the
+# yield label wraps onto a row of its own with no values, directly under the
+# accepted amounts, and the yields sit on the unlabelled row below it.
+JAN29_TABLE = [
+    ["", "Series", "", "", "09.50%2030 \u2018A\u2019", "", "", "10.75%2034 \u2018A\u2019", "", "", "10.75%2037 \u2018A\u2019", ""],
+    ["", "", "", "", "", "", "", "", "", "", "", ""],
+    ["", "Date of Maturity", "", "", "01 March 2030", "", "", "15 June 2034", "", "", "01 July 2037", ""],
+    ["", "International Securities", "", "", "", "", "", "", "", "", "", ""],
+    ["", "Identification Numbers", "", "", "LKB00530C017", "", "", "LKB00934F154", "", "", "LKB01237G019", ""],
+    ["", "(ISINs)", "", "", "", "", "", "", "", "", "", ""],
+    ["", "Coupon Rate (p.a.) (%)", "", "", "09.50", "", "", "10.75", "", "", "10.75", ""],
+    ["", "Amount Offered (Rs.Mn)", "", "", "60,000", "", "", "80,000", "", "", "65,000", ""],
+    ["", "Bids Received (Rs.Mn)", "", "", "121,715", "", "", "246,462", "", "", "120,012", ""],
+    ["", "Amount Accepted (Rs. Mn)", "", "", "60,000", "", "", "80,000", "", "", "39,062", ""],
+    ["", "Weighted Average Yield", "", "", "", "", "", "", "", "", "", ""],
+    ["", "", "", "", "9.72", "", "", "10.92", "", "", "11.08", ""],
+    ["", "Rate (%)", "", "", "", "", "", "", "", "", "", ""],
+]
+
+
+def _jan29(table=JAN29_TABLE):
+    from pipeline import parse_auction
+    result = parse_auction.Auction(auction_date=date(2026, 1, 29), kind="auction")
+    parse_auction._parse_table(table, result, "jan29.pdf")
+    return result.bonds
+
+
+def test_a_wrapped_yield_label_does_not_claim_the_amounts_row():
+    """The accepted amounts' row has "Weighted Average" as a neighbour, and
+    used to be taken for the yields: 60,000%, 80,000% and 39,062% were
+    stored for this auction."""
+    bonds = _jan29()
+    assert [b["way_pct"] for b in bonds] == [9.72, 10.92, 11.08]
+    assert [b["accepted_lkr"] for b in bonds] == [60_000_000_000, 80_000_000_000,
+                                                 39_062_000_000]
+    assert [b["coupon_pct"] for b in bonds] == [9.50, 10.75, 10.75]
+
+
+def test_an_implausible_yield_is_dropped_rather_than_stored(caplog):
+    """Whatever the layout, a "yield" of 60,000% is a misread column."""
+    broken = [row[:] for row in JAN29_TABLE]
+    broken[11] = ["", "", "", "", "60,000", "", "", "10.92", "", "", "11.08", ""]
+    bonds = _jan29(broken)
+    assert [b["way_pct"] for b in bonds] == [None, 10.92, 11.08]
+    assert "not a plausible weighted average yield" in caplog.text
+
+
 def test_auction_issuance_prose_layout():
     """Issuance-window releases state ISINs and yields in sentences, with a
     line break falling inside the phrase the parser searches for."""

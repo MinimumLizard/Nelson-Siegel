@@ -123,3 +123,37 @@ def test_repair_keeps_a_genuine_step_coupon_note(tmp_path):
     conn = db.connect(path)
     row = conn.execute("SELECT notes FROM bonds WHERE isin='LKB00931E153'").fetchone()
     assert row["notes"] == "12.4%7.5%5%2031A"
+
+
+def _auction_file(conn, uuid, way_pct, auction_date="2026-01-29", isin="LKB00530C017"):
+    conn.execute("""INSERT INTO files (url, file_type, report_date, parse_status)
+                    VALUES (?, 'bond_auction', ?, 'ok')""",
+                 (f"https://www.treasury.gov.lk/api/file/{uuid}", auction_date))
+    db.upsert_auction(conn, auction_date, isin, "auction", None,
+                      way_pct, 60_000_000_000, 121_715_000_000, 60_000_000_000, uuid)
+    conn.commit()
+
+
+def test_repair_sends_a_misread_auction_back_to_be_parsed_again(tmp_path):
+    """A release read with the wrapped-label bug holds amounts as yields.
+    Marking its file failed makes the next ingest re-read it, which clears
+    and rewrites its rows with the fixed parser."""
+    path = tmp_path / "repair.sqlite"
+    conn = db.connect(path)
+    _auction_file(conn, "3bc16242-d026-4b0c-9424-acaf5951f372", 60_000.0)
+    _auction_file(conn, "8125a924-e9b6-44c3-89ab-24ac73d55750", 11.44,
+                  "2026-10-29", "LKB01530E152")
+    conn.close()
+    conn = db.connect(path)
+    status = dict(conn.execute("SELECT substr(url, -36), parse_status FROM files"))
+    assert status["3bc16242-d026-4b0c-9424-acaf5951f372"] == "failed"
+    assert status["8125a924-e9b6-44c3-89ab-24ac73d55750"] == "ok"
+
+
+def test_repair_leaves_a_correctly_read_auction_alone(tmp_path):
+    path = tmp_path / "fine.sqlite"
+    conn = db.connect(path)
+    _auction_file(conn, "8125a924-e9b6-44c3-89ab-24ac73d55750", 11.44)
+    conn.close()
+    conn = db.connect(path)
+    assert conn.execute("SELECT parse_status FROM files").fetchone()[0] == "ok"
