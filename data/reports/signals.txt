@@ -5,7 +5,13 @@ vs executed trades: +3.0bp bias over 10 trades on 2026-11-26 (1d ago)
 execution: trades printing 3bp richer than the quote mid over the last 20 days (n=155)
 dealing: expect trades 7bp above the quote mid (last 2 trading days of trades, to 2026-11-26); half of next-day trades have landed within 10bp of the deal column, four in five within 24bp
   (the trade file for 2026-11-27 is not in yet, so this is a day staler)
+policy: OPR 9.00% (corridor 8.50-9.50), raised 25bp on 2026-11-20; against it, 3m bill 9.35% (+35bp), 12m bill 9.95% (+95bp)
+rich/cheap: on executed trades, net of the market, a reading of |z| >= 1 has been worth +0.2bp over the next 10 trading days (t 0.2, 1,296 cases): not distinguishable from nothing
+risk: over 20 trading days executed yields have moved 1.7x as much as the screen (55bp against 33bp, 1 sd, median often-traded bond)
 funding: 10.05% = 10.00% 12m bill + 5bp
+bills: 2026-11-25: every bid rejected (Rs 80bn offered); last sold 2026-11-18: 3m 9.35% (+0), 6m 9.43% (+0), 12m 9.95% (+0)
+  next: 2026-12-02, Rs 60bn offered (3m 30, 6m 15, 12m 15)
+  tested: bond yields have moved the bills' way in the week BEFORE each auction (rank correlation +0.39); trading bonds the bills' way from the day after the result to a week after the auction has made -2.9bp (t -0.7, 42 auctions): not a signal
 
 === CORE BOOK — 8 auction benchmark(s), actually trading ===
 
