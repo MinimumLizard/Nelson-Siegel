@@ -131,8 +131,9 @@ CREATE TABLE IF NOT EXISTS trade_summary (
     PRIMARY KEY (obs_date, isin)
 );
 
--- My own executed fills, loaded by hand later. The pipeline only creates
--- the table; nothing in Stage 0 writes to it.
+-- Own executed fills. Deliberately left EMPTY: this database is committed
+-- to a public repository, so fills stay in private/fills.csv instead and
+-- signals/fills.py reads them from there. Kept so older databases match.
 CREATE TABLE IF NOT EXISTS fills (
     fill_date    TEXT NOT NULL,
     isin         TEXT NOT NULL,
