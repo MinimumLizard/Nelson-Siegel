@@ -8,25 +8,19 @@ dealing: expect trades 8bp above the quote mid (last 2 trading days of trades, t
 policy: OPR 9.00% (corridor 8.50-9.50), raised 25bp on 2026-11-20; against it, 3m bill 9.35% (+35bp), 12m bill 9.95% (+95bp)
 rich/cheap: on executed trades, net of the market, a reading of |z| >= 1 has been worth +0.2bp over the next 10 trading days (t 0.1, 1,350 cases): not distinguishable from nothing
 risk: over 20 trading days executed yields have moved 1.5x as much as the screen (51bp against 33bp, 1 sd, median often-traded bond)
-
-UPCOMING AUCTION — bid through a primary dealer
-  2026-12-11  11.00%2029A   Rs    60bn offered   deal level now 11.01
-  2026-12-11  11.50%2032A   Rs    70bn offered   deal level now 11.83
-  2026-12-11  11.70%2034A   Rs    80bn offered   deal level now 12.25
-  2026-12-11  12.70%2038A   Rs    30bn offered
-  auctions have cleared a median +1.0bp from the bond's next trades (47 bond-auctions) and +5.7bp from the deal level the evening before: no discount for buying at the auction
 funding: 10.01% = 9.96% 12m bill + 5bp
 bills: 2026-12-09: 3m 9.35% (+0), 6m 9.43% (+0), 12m 9.95% (+0); Rs 17bn taken of 60bn offered, bids 1.4x
+  next: 2026-12-16, Rs 60bn offered (3m 30, 6m 15, 12m 15)
   tested: bond yields have moved the bills' way in the week BEFORE each auction (rank correlation +0.39); trading bonds the bills' way from the day after the result to a week after the auction has made -2.9bp (t -0.7, 42 auctions): not a signal
 
 === CORE BOOK — 8 auction benchmark(s), actually trading ===
 
 cheapest at the top, richest at the bottom
   series               quote    traded   deal   resid     gap      z   b/o  carry  roll  per dur   Rs bn  days   auction  cover
-  11.00%2029A          10.93  11.00/2d  11.01    -2.1    +4.9    1.4    18    100   +90       83    23.4    20       0d*   4.2x
+  11.00%2029A          10.93  11.00/2d  11.01    -2.1    +4.9    1.4    18    100   +90       83    23.4    20       0d*   2.3x
   11.00%2030A          11.18  11.30/1d  11.32    -0.1    +2.4    1.2    13    125   +95       80    11.2    12       43d   2.4x
-  11.70%2034A          12.19  12.25/1d  12.25    +3.5    +0.7    0.2    13    226   +70       60    59.5    36       0d*   2.2x
-  11.50%2032A          11.79  11.81/1d  11.83    -5.9    -0.3   -0.1    14    186   +81       67    23.9    24       0d*   2.1x
+  11.70%2034A          12.19  12.25/1d  12.25    +3.5    +0.7    0.2    13    226   +70       60    59.5    36       0d*   2.8x
+  11.50%2032A          11.79  11.81/1d  11.83    -5.9    -0.3   -0.1    14    186   +81       67    23.9    24       0d*   2.4x
   12.00%2031A          11.51  11.45/4d  11.55   -11.4    -4.0   -0.7    12    158   +91       68    23.9    28       59d   3.5x
   10.00%2030A          11.25  11.34/1d  11.35    -0.4    -2.1   -0.7    15    132   +93       79    16.1    27       91d   1.5x
   10.85%2036A          12.39  12.39/3d  12.43    +0.9    -2.9   -0.9    15    245   +57       55    26.4    24       43d   1.8x
