@@ -1,6 +1,11 @@
 # Virtual environment — everyone recreates this locally from requirements.txt
 .venv/
 
+# Your own fills and anything else about your book. This repository and its
+# page are public, so they stay out of it: signals/fills.py reads
+# private/fills.csv from your own copy and prints to your terminal only.
+private/
+
 # Raw downloads and one-off inspection output: big, numerous, and always
 # rebuildable from the index pages, so they are never committed.
 # (A couple of small fixture files under tests/fixtures/ ARE committed so the

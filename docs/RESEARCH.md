@@ -346,9 +346,12 @@ one. The places to look next:
 2. **Intraday prices.** Dealer runs, broker screens, or exchange-traded debt
    on the CSE would let the model see the market as it moves, not a day
    later.
-3. **Your own executions.** The `fills` table is ready. A few dozen of your
-   trades would measure the real cost of dealing (the 5-to-17bp uncertainty
-   above). That decides whether anything near the line is worth doing.
+3. **Your own executions.** `python -m signals.fills` now measures them
+   against the deal column, the screen and the day's executed trades. It
+   reads them from a private file and prints locally, so neither the
+   fills nor the results are in this public repository. More of them
+   would pin down the real cost of dealing (the 5-to-17bp uncertainty
+   above), which decides whether anything near the line is worth doing.
 4. **Your positions.** With holdings entered, the page can mark them at
    dealing levels rather than the screen, and show risk on executed
    volatility.
