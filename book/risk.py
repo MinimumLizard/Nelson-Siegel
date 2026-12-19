@@ -51,13 +51,23 @@ large moves and short bonds:
 * roll: the price gain as each bond ages a quarter down the fitted curve,
   annualised, the same rule `signals/carry.py` uses;
 * funding: the REPO rows in the file at their own rates, less what any
-  CASH rows earn at theirs. With neither
-  the book is shown funded in full at the 12-month bill plus 5bp, as the
-  public report does, and labelled as an assumption.
+  CASH rows earn at theirs. With neither, the book is shown funded in full
+  at the 12-month bill plus 5bp, as the public report does, and labelled as
+  an assumption.
 
-**Not modelled**, and said here so it is not assumed: repo haircuts and
-margin calls, tax, the bond-specific move in a scenario (every bond moves
-with the curve), and anything settled after the valuation date.
+**Margin cushion.** A REPO row with a `leg` and a `haircut_pct` is matched
+to the bond rows pledged to that leg. Its cushion is their value after the
+haircut less the cash owed, shown now and after parallel rises, with the
+rise that would use it up. Negative means the lender can call for more.
+
+**Forwards** are priced for their settlement date at an unchanged yield,
+less what the contract pays, and discounted at their own rate if given. They
+count in the DV01 and the scenarios, and earn no carry until they settle.
+
+**Not modelled**, and said here so it is not assumed: tax, the
+bond-specific move in a scenario (every bond moves with the curve), the
+margin a forward itself needs, and repo interest accrued since the last
+roll (enter the amount to repay if you want the cushion on that).
 """
 
 import argparse
@@ -129,24 +139,54 @@ def deal_yields(conn, obs_date: str) -> dict:
 # One line
 # ---------------------------------------------------------------------------
 
-def line_value(bond, yield_pct: float, settle: dt.date) -> dict:
-    """Value and risk of one bond line at a yield, in rupees."""
-    maturity = dt.date.fromisoformat(bond.maturity)
-    quote = bm.price(yield_pct, bond.coupon_pct, maturity, settle)
+def _priced_on(bond, as_of: dt.date) -> tuple[dt.date, float]:
+    """(the date the line is priced for, the factor its value is scaled by).
+
+    A holding is priced for settlement today at face/100. A forward is
+    priced for its own settlement date at an unchanged yield, the way a
+    dealer prices one, and discounted back at its own rate if it has one.
+    """
     scale = bond.face_lkr / 100.0
-    return {"yield": yield_pct, "clean": quote.clean, "dirty": quote.dirty,
-            "accrued": quote.accrued,
-            "value_lkr": scale * quote.dirty,
-            "dv01_lkr": scale * bm.dv01(yield_pct, bond.coupon_pct, maturity, settle),
-            "duration": bm.modified_duration(yield_pct, bond.coupon_pct, maturity, settle)}
+    if not bond.is_forward:
+        return as_of, scale
+    settle = dt.date.fromisoformat(bond.settle)
+    if settle <= as_of:
+        raise SystemExit(f"the {bond.label} forward settled on {bond.settle}; "
+                         f"enter it as a holding")
+    if bond.discount_pct:
+        scale /= 1.0 + bond.discount_pct / 100.0 * (settle - as_of).days / DAYS_A_YEAR
+    return settle, scale
 
 
-def reprice(bond, yield_pct: float, shift_bp: float, settle: dt.date) -> float:
+def line_value(bond, yield_pct: float, as_of: dt.date) -> dict:
+    """Value and risk of one line at a yield, in rupees.
+
+    For a holding `value_lkr` is its dirty value. For a forward it is the
+    mark-to-market: the bonds at this yield for the settlement date, less
+    what the contract pays for them, so zero at the contract yield.
+    """
+    maturity = dt.date.fromisoformat(bond.maturity)
+    priced_on, scale = _priced_on(bond, as_of)
+    quote = bm.price(yield_pct, bond.coupon_pct, maturity, priced_on)
+    value = scale * quote.dirty
+    out = {"yield": yield_pct, "clean": quote.clean, "dirty": quote.dirty,
+           "accrued": quote.accrued, "value_lkr": value, "notional_lkr": 0.0,
+           "dv01_lkr": scale * bm.dv01(yield_pct, bond.coupon_pct, maturity, priced_on),
+           "duration": bm.modified_duration(yield_pct, bond.coupon_pct, maturity, priced_on)}
+    if bond.is_forward:
+        contract = bm.price(bond.trade_yield_pct, bond.coupon_pct, maturity, priced_on).dirty
+        out["value_lkr"] = value - scale * contract
+        out["notional_lkr"] = bond.face_lkr / 100.0 * contract
+    return out
+
+
+def reprice(bond, yield_pct: float, shift_bp: float, as_of: dt.date) -> float:
     """Rupee P&L of one line if its yield moves by `shift_bp`."""
     maturity = dt.date.fromisoformat(bond.maturity)
-    before = bm.price(yield_pct, bond.coupon_pct, maturity, settle).dirty
-    after = bm.price(yield_pct + shift_bp / 100.0, bond.coupon_pct, maturity, settle).dirty
-    return bond.face_lkr / 100.0 * (after - before)
+    priced_on, scale = _priced_on(bond, as_of)
+    before = bm.price(yield_pct, bond.coupon_pct, maturity, priced_on).dirty
+    after = bm.price(yield_pct + shift_bp / 100.0, bond.coupon_pct, maturity, priced_on).dirty
+    return scale * (after - before)
 
 
 def loadings(tau: float, lam: float) -> np.ndarray:
@@ -200,15 +240,31 @@ def snapshot(conn, book, obs_date: str, mark: str = "deal") -> dict:
             "notes": notes, "funding": book.funding}
 
 
+def holdings(snap: dict) -> list[dict]:
+    return [line for line in snap["lines"] if not line["bond"].is_forward]
+
+
+def forwards(snap: dict) -> list[dict]:
+    return [line for line in snap["lines"] if line["bond"].is_forward]
+
+
 def totals(snap: dict) -> dict:
-    lines = snap["lines"]
-    value = sum(line["value_lkr"] for line in lines)
+    held = holdings(snap)
+    value = sum(line["value_lkr"] for line in held)
+    forward_mtm = sum(line["value_lkr"] for line in forwards(snap))
     cash = sum(f.cash_lkr for f in snap["funding"])
-    dv01 = sum(line["dv01_lkr"] for line in lines)
-    out = {"value_lkr": value, "screen_value_lkr": sum(l["screen_value_lkr"] for l in lines),
-           "face_lkr": sum(line["bond"].face_lkr for line in lines),
-           "repo_lkr": cash, "equity_lkr": value + cash, "dv01_lkr": dv01,
-           "duration": dv01 / value * 1e4 if value else 0.0}
+    held_dv01 = sum(line["dv01_lkr"] for line in held)
+    dv01 = sum(line["dv01_lkr"] for line in snap["lines"])
+    out = {"value_lkr": value,
+           "screen_value_lkr": sum(l["screen_value_lkr"] for l in held),
+           "face_lkr": sum(line["bond"].face_lkr for line in held),
+           "forward_mtm_lkr": forward_mtm,
+           "forward_screen_mtm_lkr": sum(l["screen_value_lkr"] for l in forwards(snap)),
+           "forward_face_lkr": sum(line["bond"].face_lkr for line in forwards(snap)),
+           "forward_cash_lkr": sum(line["notional_lkr"] for line in forwards(snap)),
+           "repo_lkr": cash, "equity_lkr": value + cash + forward_mtm, "dv01_lkr": dv01,
+           "held_dv01_lkr": held_dv01,
+           "duration": held_dv01 / value * 1e4 if value else 0.0}
     out["leverage"] = value / out["equity_lkr"] if out["equity_lkr"] > 0 else None
     return out
 
@@ -310,6 +366,57 @@ def run_scenario(snap: dict, factors_bp: np.ndarray) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Margin: what each repo leg's collateral covers
+# ---------------------------------------------------------------------------
+
+CUSHION_SHIFTS_BP = (25, 50, 100)
+MAX_SEARCH_BP = 2000.0
+
+
+def cushions(snap: dict, shift_bp: float = 0.0) -> list[dict]:
+    """Each repo leg with a haircut: pledged value after the haircut, less
+    the cash owed, after every yield moves by `shift_bp`.
+
+    Negative means the lender would ask for more collateral or cash. The
+    value is at this report's marks; a lender that values collateral at its
+    own (often the Central Bank's average yields) will see a different
+    number, which is why the yield rise that uses the cushion up is printed
+    beside it: it reads the same whoever marks.
+    """
+    as_of = dt.date.fromisoformat(snap["obs_date"])
+    out = []
+    for leg in snap["funding"]:
+        if not leg.leg or leg.haircut_pct is None or leg.cash_lkr >= 0:
+            continue
+        pledged = [line for line in holdings(snap) if line["bond"].leg == leg.leg]
+        value = sum(line["value_lkr"] for line in pledged)
+        if shift_bp:
+            value += sum(reprice(line["bond"], line["yield"], shift_bp, as_of)
+                         for line in pledged)
+        cover = value * (1.0 - leg.haircut_pct / 100.0)
+        out.append({"leg": leg.leg, "pledged_lkr": value, "haircut_pct": leg.haircut_pct,
+                    "owed_lkr": -leg.cash_lkr, "cushion_lkr": cover + leg.cash_lkr,
+                    "bonds": [line["bond"].label for line in pledged]})
+    return out
+
+
+def cushion_breakeven_bp(snap: dict, leg: str) -> float | None:
+    """The parallel rise in yields that takes a leg's cushion to zero, by
+    full repricing. None if it is already negative or nothing is pledged."""
+    def cushion(shift):
+        return next(c["cushion_lkr"] for c in cushions(snap, shift) if c["leg"] == leg)
+    if cushion(0.0) <= 0:
+        return None
+    low, high = 0.0, MAX_SEARCH_BP
+    if cushion(high) > 0:
+        return float("inf")
+    for _ in range(50):
+        middle = (low + high) / 2.0
+        low, high = (middle, high) if cushion(middle) > 0 else (low, middle)
+    return (low + high) / 2.0
+
+
+# ---------------------------------------------------------------------------
 # Carry
 # ---------------------------------------------------------------------------
 
@@ -317,7 +424,7 @@ def carry(conn, snap: dict) -> dict:
     """A year's income, roll and funding at an unchanged curve, in rupees."""
     curve = snap["curve"]
     income = roll = 0.0
-    for line in snap["lines"]:
+    for line in holdings(snap):    # a forward earns nothing until it settles
         income += line["value_lkr"] * line["yield"] / 100.0
         aged = max(line["tau"] - ROLL_HORIZON_YEARS, 0.02)
         drop_bp = (float(ns.predict([line["tau"]], curve["betas"], curve["lam"])[0])
@@ -331,7 +438,7 @@ def carry(conn, snap: dict) -> dict:
         from signals import carry as public_carry
         money = public_carry.funding_rate(conn, snap["obs_date"])
         rate = money["rate_pct"] if money else None
-        value = sum(line["value_lkr"] for line in snap["lines"])
+        value = sum(line["value_lkr"] for line in holdings(snap))
         cost = -value * rate / 100.0 if rate is not None else 0.0
         basis = ("assumed: the whole book funded at the 12m bill + 5bp"
                  if rate is not None else "no funding rate available")
@@ -339,7 +446,7 @@ def carry(conn, snap: dict) -> dict:
     return {"income_lkr": income, "roll_lkr": roll, "funding_lkr": cost,
             "net_lkr": net, "per_day_lkr": net / DAYS_A_YEAR, "basis": basis,
             "coupons_lkr": sum(line["bond"].face_lkr * line["bond"].coupon_pct / 100.0
-                               for line in snap["lines"]),
+                               for line in holdings(snap)),
             "rate_pct": rate}
 
 
@@ -360,28 +467,66 @@ def report(conn, book, obs_date: str, mark: str = "deal") -> str:
 
     out.append(f"  {'bond':<16}{'face':>10}{'mark':>8}{'yield':>8}{'screen':>8}"
                f"{'curve':>8}{'clean':>8}{'value':>10}{'dur':>6}{'DV01':>9}")
-    for l in snap["lines"]:
+    for l in holdings(snap):
         screen = f"{l['screen']:.2f}" if l["screen"] is not None else "-"
         out.append(f"  {l['bond'].label:<16}{l['bond'].face_lkr / 1e6:>10,.1f}"
                    f"{l['mark']:>8}{l['yield']:>8.2f}{screen:>8}{l['fitted']:>8.2f}"
                    f"{l['clean']:>8.2f}{l['value_lkr'] / 1e6:>10,.2f}{l['duration']:>6.2f}"
                    f"{l['dv01_lkr'] / 1e6:>9.3f}"
                    + (f"  {l['bond'].note}" if l["bond"].note else ""))
+    if forwards(snap):
+        out += ["", "  Forwards, priced for their settlement date at an unchanged yield:",
+                f"  {'bond':<16}{'face':>10}{'settles':>12}{'contract':>9}{'mark':>8}"
+                f"{'yield':>8}{'pays':>10}{'MTM':>9}{'DV01':>9}"]
+        for l in forwards(snap):
+            b = l["bond"]
+            out.append(f"  {b.label:<16}{b.face_lkr / 1e6:>10,.1f}{b.settle:>12}"
+                       f"{b.trade_yield_pct:>9.2f}{l['mark']:>8}{l['yield']:>8.2f}"
+                       f"{l['notional_lkr'] / 1e6:>10,.2f}{l['value_lkr'] / 1e6:>+9.2f}"
+                       f"{l['dv01_lkr'] / 1e6:>9.3f}" + (f"  {b.note}" if b.note else ""))
     out.append("")
     out.append(f"  value {total['value_lkr'] / 1e6:,.2f} (at the screen "
                f"{total['screen_value_lkr'] / 1e6:,.2f}, difference "
                f"{_m(total['value_lkr'] - total['screen_value_lkr'])})")
+    if forwards(snap):
+        out.append(f"  forwards: MTM {_m(total['forward_mtm_lkr'])} (at the screen "
+                   f"{_m(total['forward_screen_mtm_lkr'])}); settling them pays "
+                   f"{total['forward_cash_lkr'] / 1e6:,.2f} for "
+                   f"{total['forward_face_lkr'] / 1e6:,.1f} face")
     if snap["funding"]:
         lev = f", leverage {total['leverage']:.2f}x" if total["leverage"] else ""
         out.append(f"  repo and cash {_m(total['repo_lkr'])}, equity (bonds plus repo and cash) "
                    f"{total['equity_lkr'] / 1e6:,.2f}{lev}")
-    out.append(f"  DV01 {total['dv01_lkr'] / 1e6:.3f} per bp (lost if every yield rises 1bp); "
-               f"duration {total['duration']:.2f}y")
+    with_forwards = (f", of which forwards {(total['dv01_lkr'] - total['held_dv01_lkr']) / 1e6:.3f}"
+                     if forwards(snap) else "")
+    out.append(f"  DV01 {total['dv01_lkr'] / 1e6:.3f} per bp (lost if every yield rises 1bp)"
+               f"{with_forwards}; duration of the holdings {total['duration']:.2f}y")
     out.append("  DV01 by maturity: " + ", ".join(
         f"{name} {amount / 1e6:.3f}" for name, amount in bucket_dv01(snap) if amount))
     factors = factor_dv01(snap)
     out.append(f"  DV01 by curve factor: level {factors['level'] / 1e6:.3f}, "
                f"slope {factors['slope'] / 1e6:.3f}, curvature {factors['curvature'] / 1e6:.3f}")
+
+    legs = cushions(snap)
+    if legs:
+        out += ["", "Margin cushion by repo leg (pledged value after the haircut, less cash owed):",
+                f"  {'leg':<10}{'pledged':>10}{'haircut':>9}{'owed':>10}{'cushion':>10}"
+                + "".join(f"{f'+{bp}bp':>9}" for bp in CUSHION_SHIFTS_BP) + f"{'uses it up':>12}"]
+        shifted = {bp: {c["leg"]: c["cushion_lkr"] for c in cushions(snap, bp)}
+                   for bp in CUSHION_SHIFTS_BP}
+        for c in legs:
+            edge = cushion_breakeven_bp(snap, c["leg"])
+            edge_text = ("short now" if edge is None else "never" if edge == float("inf")
+                         else f"+{edge:.0f}bp")
+            out.append(f"  {c['leg']:<10}{c['pledged_lkr'] / 1e6:>10,.2f}"
+                       f"{c['haircut_pct']:>8.1f}%{c['owed_lkr'] / 1e6:>10,.2f}"
+                       f"{_m(c['cushion_lkr']):>10}"
+                       + "".join(f"{_m(shifted[bp][c['leg']]):>9}" for bp in CUSHION_SHIFTS_BP)
+                       + f"{edge_text:>12}")
+        free = sum(l["value_lkr"] for l in holdings(snap) if not l["bond"].leg)
+        cash_held = sum(f.cash_lkr for f in snap["funding"] if f.cash_lkr > 0)
+        out.append(f"  not pledged: bonds {free / 1e6:,.2f}, cash {cash_held / 1e6:,.2f}. "
+                   f"At this report's marks; a lender's own marks will differ.")
 
     out += ["", "Scenarios (full repricing, every bond moving with the curve):"]
     for scenario in scenario_list(conn, snap):
@@ -404,8 +549,11 @@ def report(conn, book, obs_date: str, mark: str = "deal") -> str:
         out.append(f"  a year's carry is used up by a rise of {breakeven:.0f}bp in every yield")
     if snap["notes"]:
         out += [""] + [f"  note: {note}" for note in snap["notes"]]
-    out += ["", "Not modelled: repo haircuts and margin calls, tax, bond-specific moves "
-                "in the scenarios."]
+    if forwards(snap):
+        out.append("  Forwards earn no carry until they settle, so they are left out of it.")
+    out += ["", "Not modelled: tax, bond-specific moves in the scenarios, and margin a "
+                "forward needs" + ("" if legs else "; give REPO rows a leg and a haircut "
+                                   "for the margin cushion") + "."]
     return "\n".join(out)
 
 

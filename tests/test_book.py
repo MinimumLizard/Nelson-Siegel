@@ -235,3 +235,85 @@ def test_cash_rows_add_to_equity_and_earn_their_rate(conn, tmp_path):
     assert risk.carry(conn, snap)["funding_lkr"] == pytest.approx(-250e6 * 0.095 + 40e6 * 0.09)
     with pytest.raises(positions.PositionError, match="positive"):
         positions.load(conn, _write(tmp_path, "bond,face_lkr,rate_pct\n10.85%2036A,1,\nCASH,-5,9\n"))
+
+
+# ---------------------------------------------------------------------------
+# Margin cushion and forwards
+# ---------------------------------------------------------------------------
+
+LEGS_CSV = """bond,face_lkr,rate_pct,mark_pct,leg,haircut_pct,settle,trade_yield_pct,note
+10.85%2036A,100000000,,12.00,A,,,,
+11.70%2034A,50000000,,12.00,A,,,,
+11.70%2034A,20000000,,12.00,,,,,free
+REPO,-120000000,9.50,,A,10,,,
+10.85%2036A,40000000,9.50,12.00,,,2027-03-15,12.40,forward
+"""
+
+
+@pytest.fixture
+def legged(conn, tmp_path):
+    return positions.load(conn, _write(tmp_path, LEGS_CSV))
+
+
+def test_cushion_is_pledged_value_after_haircut_less_cash_owed(conn, legged):
+    snap = risk.snapshot(conn, legged, "2026-12-18")
+    pledged = sum(l["value_lkr"] for l in risk.holdings(snap) if l["bond"].leg == "A")
+    (leg,) = risk.cushions(snap)
+    assert leg["pledged_lkr"] == pytest.approx(pledged)
+    assert leg["cushion_lkr"] == pytest.approx(pledged * 0.90 - 120e6)
+    assert len(leg["bonds"]) == 2                       # the free slice is not pledged
+
+
+def test_cushion_breakeven_is_where_the_cushion_reaches_zero(conn, legged):
+    snap = risk.snapshot(conn, legged, "2026-12-18")
+    edge = risk.cushion_breakeven_bp(snap, "A")
+    assert edge and 0 < edge < 2000
+    assert risk.cushions(snap, edge)[0]["cushion_lkr"] == pytest.approx(0.0, abs=1.0)
+    assert risk.cushions(snap, 25.0)[0]["cushion_lkr"] < risk.cushions(snap)[0]["cushion_lkr"]
+
+
+def test_forward_is_worth_nothing_at_its_contract_yield_and_gains_below_it(conn, tmp_path):
+    at_contract = positions.load(conn, _write(tmp_path, LEGS_CSV.replace(
+        "9.50,12.00,,,2027-03-15", "9.50,12.40,,,2027-03-15")))
+    snap = risk.snapshot(conn, at_contract, "2026-12-18")
+    assert risk.forwards(snap)[0]["value_lkr"] == pytest.approx(0.0, abs=1e-6)
+
+    snap = risk.snapshot(conn, positions.load(conn, _write(tmp_path, LEGS_CSV)), "2026-12-18")
+    fwd = risk.forwards(snap)[0]
+    settle, maturity = dt.date(2027, 3, 15), dt.date(2036, 8, 15)
+    discount = 1 + 0.095 * (settle - dt.date(2026, 12, 18)).days / 365
+    expected = 40e6 / 100 * (bm.price(12.00, 10.85, maturity, settle).dirty
+                             - bm.price(12.40, 10.85, maturity, settle).dirty) / discount
+    assert fwd["value_lkr"] == pytest.approx(expected)
+    assert fwd["value_lkr"] > 0 and fwd["dv01_lkr"] > 0
+
+
+def test_forwards_count_in_risk_and_equity_but_not_in_carry_or_value(conn, legged):
+    snap = risk.snapshot(conn, legged, "2026-12-18")
+    total = risk.totals(snap)
+    fwd = risk.forwards(snap)[0]
+    assert total["value_lkr"] == pytest.approx(sum(l["value_lkr"] for l in risk.holdings(snap)))
+    assert total["equity_lkr"] == pytest.approx(total["value_lkr"] - 120e6 + fwd["value_lkr"])
+    assert total["dv01_lkr"] == pytest.approx(total["held_dv01_lkr"] + fwd["dv01_lkr"])
+    income = sum(l["value_lkr"] * l["yield"] / 100 for l in risk.holdings(snap))
+    assert risk.carry(conn, snap)["income_lkr"] == pytest.approx(income)
+    text = risk.report(conn, legged, "2026-12-18")
+    assert "Margin cushion" in text and "Forwards" in text
+
+
+@pytest.mark.parametrize("text, message", [
+    ("bond,face_lkr,leg\n10.85%2036A,1,Z\n", "no REPO row has that leg"),
+    ("bond,face_lkr,settle\n10.85%2036A,1,2027-01-01\n", "needs both"),
+    ("bond,face_lkr,settle,trade_yield_pct\n10.85%2036A,1,next week,12\n", "not a date"),
+    ("bond,face_lkr,settle,trade_yield_pct\n10.85%2036A,1,2037-01-01,12\n", "matures"),
+    ("bond,face_lkr,rate_pct,leg,haircut_pct\n10.85%2036A,1,,,\nREPO,-1,9,A,95\n", "haircut"),
+])
+def test_bad_leg_and_forward_rows_are_refused(conn, tmp_path, text, message):
+    with pytest.raises(positions.PositionError, match=message):
+        positions.load(conn, _write(tmp_path, text))
+
+
+def test_pnl_leaves_forwards_out_and_says_so(conn, legged):
+    result = pnl.attribute(conn, legged, "2026-12-17", "2026-12-18")
+    assert len(result["lines"]) == 3
+    assert any("forward left out" in note for note in result["notes"])

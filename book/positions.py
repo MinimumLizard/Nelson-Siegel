@@ -8,11 +8,14 @@ terminal and nowhere else.
 
 The file, one row per line of the book:
 
-    bond,face_lkr,rate_pct,mark_pct,note
-    11.50%2032A,80000000,,,
-    LKB00530H016,60000000,,11.25,a counterparty's mark
-    REPO,-100000000,9.50,,
-    CASH,20000000,8.75,,money market fund
+    bond,face_lkr,rate_pct,mark_pct,leg,haircut_pct,settle,trade_yield_pct,note
+    11.50%2032A,80000000,,,A,,,,
+    LKB00530H016,60000000,,11.25,A,,,,a counterparty's mark
+    REPO,-100000000,9.50,,A,15,,,
+    CASH,20000000,8.75,,,,,,money market fund
+    11.50%2032A,30000000,9.50,,,,2027-03-15,11.90,forward purchase
+
+Only `bond` and `face_lkr` are required; leave out any column you don't use.
 
 * **bond** — an ISIN (LKB00530H016), a series label as the quote sheet
   prints it (10.85%2036A, also 10.85%2036 'A'), or the word REPO or CASH.
@@ -26,6 +29,16 @@ The file, one row per line of the book:
 * **mark_pct** — optional, bond rows only: your own yield for the line (a
   counterparty's mark, say). It replaces the screen, deal or curve mark for
   that line, and the report labels it `own`.
+* **leg** — optional: a name tying bonds to the repo they are pledged
+  against. Put the same name on the REPO row and on each bond row pledged to
+  it. To pledge part of a holding, split it over two rows.
+* **haircut_pct** — REPO rows only, optional: the lender's haircut. With it,
+  the report shows each leg's margin cushion (pledged value after the
+  haircut, less the cash owed) and the yield rise that would use it up.
+* **settle** and **trade_yield_pct** — together, they make a bond row a
+  FORWARD: bought (positive face) or sold (negative) for settlement on
+  `settle` at the contract yield. `rate_pct` on a forward row, if given,
+  discounts its value back to today.
 * **note** — free text, printed beside the line.
 
 Commas and the `Rs` prefix are allowed in amounts ("Rs 250,000,000"), so a
@@ -35,6 +48,7 @@ rather than being dropped from the totals without a word.
 """
 
 import csv
+import datetime as dt
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -56,6 +70,14 @@ class Bond:
     face_lkr: float
     note: str = ""
     mark_pct: float | None = None
+    leg: str = ""                      # the repo leg it is pledged to, if any
+    settle: str | None = None          # ISO date: set only on a forward
+    trade_yield_pct: float | None = None   # a forward's contract yield
+    discount_pct: float | None = None      # a forward's discount rate
+
+    @property
+    def is_forward(self) -> bool:
+        return self.settle is not None
 
 
 @dataclass(frozen=True)
@@ -64,6 +86,8 @@ class Funding:
     cash_lkr: float        # negative = borrowed, positive = held or lent
     rate_pct: float
     note: str = ""
+    leg: str = ""
+    haircut_pct: float | None = None
 
 
 @dataclass(frozen=True)
@@ -143,7 +167,12 @@ def load(conn, path: Path | str | None = None) -> Book:
                 rate = _amount(rate_text, number, "rate_pct")
                 if not 0.0 <= rate <= 40.0:
                     raise PositionError(f"row {number}: repo rate {rate}% is implausible")
-                funding.append(Funding(amount, rate, note))
+                haircut_text = (row.get("haircut_pct") or "").strip()
+                haircut = _amount(haircut_text, number, "haircut_pct") if haircut_text else None
+                if haircut is not None and not 0.0 <= haircut < 90.0:
+                    raise PositionError(f"row {number}: haircut {haircut}% is implausible")
+                funding.append(Funding(amount, rate, note,
+                                       (row.get("leg") or "").strip(), haircut))
                 continue
             found = resolve(conn, name)
             if not found:
@@ -160,9 +189,36 @@ def load(conn, path: Path | str | None = None) -> Book:
             mark = _amount(mark_text, number, "mark_pct") if mark_text else None
             if mark is not None and not 0.0 < mark <= 40.0:
                 raise PositionError(f"row {number}: mark {mark}% is implausible")
+            settle_text = (row.get("settle") or "").strip()
+            trade_text = (row.get("trade_yield_pct") or "").strip()
+            settle = trade = discount = None
+            if settle_text or trade_text:
+                if not (settle_text and trade_text):
+                    raise PositionError(f"row {number}: a forward needs both settle "
+                                        f"and trade_yield_pct")
+                try:
+                    settle = dt.date.fromisoformat(settle_text).isoformat()
+                except ValueError:
+                    raise PositionError(f"row {number}: settle {settle_text!r} is not a "
+                                        f"date (YYYY-MM-DD)") from None
+                if settle >= found["maturity_date"]:
+                    raise PositionError(f"row {number}: settles after the bond matures")
+                trade = _amount(trade_text, number, "trade_yield_pct")
+                if not 0.0 < trade <= 40.0:
+                    raise PositionError(f"row {number}: contract yield {trade}% is implausible")
+                rate_text = (row.get("rate_pct") or "").strip()
+                discount = _amount(rate_text, number, "rate_pct") if rate_text else None
             bonds.append(Bond(found["isin"], found["series_label"] or found["isin"],
                               float(found["coupon_pct"]), found["maturity_date"],
-                              amount, note, mark))
+                              amount, note, mark, (row.get("leg") or "").strip(),
+                              settle, trade, discount))
     if not bonds:
         raise PositionError(f"{path.name}: no bond rows")
+    legs = {f.leg for f in funding if f.leg}
+    for bond in bonds:
+        if bond.leg and bond.leg not in legs:
+            raise PositionError(f"{bond.label} is pledged to leg {bond.leg!r}, "
+                                f"but no REPO row has that leg")
+        if bond.leg and bond.is_forward:
+            raise PositionError(f"{bond.label}: a forward cannot be pledged before it settles")
     return Book(tuple(bonds), tuple(funding), str(path))

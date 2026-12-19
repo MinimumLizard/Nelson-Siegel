@@ -115,6 +115,9 @@ def attribute(conn, book, start: str, end: str) -> dict:
     day0, day1 = dt.date.fromisoformat(start), dt.date.fromisoformat(end)
     lines, notes = [], []
     for bond in book.bonds:
+        if bond.is_forward:
+            notes.append(f"{bond.label} forward left out: its value is not split here")
+            continue
         first = risk.screen_yield(conn, bond.isin, start)
         last = risk.screen_yield(conn, bond.isin, end)
         if not first or not last:
