@@ -50,6 +50,24 @@ def test_one_off_market_ticket_does_not_become_the_forecast():
     assert adjustment == pytest.approx(10.0 - dealing.MAX_OWN_OFFSET_BP)
 
 
+def test_a_screen_that_has_since_moved_towards_a_trade_is_counted_half():
+    """14-16 December 2026: the 10.85%2036A traded 22bp under its screen,
+    and the next day's screen fell 12bp of the way before the trade file
+    was in. Adding the whole -22bp to the new screen counts that 12bp
+    twice; half of it is read as the screen catching up."""
+    gaps = _gaps({name: values + [NAN] for name, values in
+                  (MARKET | {"X": [NAN] * 9 + [-22.0]}).items()})
+    quotes = {name: [10.0] * 11 for name in "ABCDE"} | {"X": [12.39] * 10 + [12.27]}
+    mids = pd.DataFrame(quotes, index=gaps.index)
+    table = dealing.adjustments(gaps, last=9, mids=mids, quote_row=10)
+    assert table.at["X", "adjustment_bp"] == pytest.approx(-22.0 + dealing.SCREEN_CATCH_UP * 12.0)
+    # On the trade's own day the screen has not moved since: the gap stands.
+    same_day = dealing.adjustments(gaps, last=9, mids=mids, quote_row=9)
+    assert same_day.at["X", "adjustment_bp"] == pytest.approx(-22.0)
+    # Bonds whose screen did not move are untouched.
+    assert table.at["A", "adjustment_bp"] == pytest.approx(10.0)
+
+
 def test_too_few_trades_is_no_forecast_rather_than_a_guess():
     gaps = _gaps({"A": [NAN] * 9 + [10.0], "B": [NAN] * 10})
     assert dealing.adjustments(gaps, last=9) is None

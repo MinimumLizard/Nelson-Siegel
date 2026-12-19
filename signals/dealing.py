@@ -48,6 +48,36 @@ particular settings barely matter and the improvement is not an accident
 of the sample. A fitted regression on the same inputs did WORSE out of
 sample (15.7bp) than this fixed rule.
 
+**The screen catching up** (December 2026). A bond's own gap is measured
+against its screen on the day it traded, but it is added to the newest
+screen, and the screen often moves the next day towards where the bond
+traded. Adding the whole gap then counts that move twice: on 14 December
+the 10.85%2036A traded 22bp under a 12.39 screen, the next screen read
+12.27, and the forecast was 12.27 less 22bp. So `SCREEN_CATCH_UP` (half)
+of the screen's move since the trade is now taken out of the gap. On the
+history to 18 December (2,078 bond-trades from 27 February), walk-forward:
+
+                                  trade file in   a day behind
+    the gap as it was                 11.95bp        15.45bp
+    half the move taken out           11.92bp        15.22bp
+      second half only                9.86 -> 9.81   13.42 -> 13.07
+      last 60 days                    9.09 -> 8.98   12.93 -> 12.18
+
+Half was the best of 0, 1/4, 1/2, 3/4 and all on the first half of the
+history alone, and was then better on the second half too. The gain is
+small and almost all of it is a day behind, where the double counting
+happens (on days: t -1.7 on the second half, -2.1 on the last 60). It was
+never worse in any part of the history.
+
+Two other changes were tried at the same time and rejected. Throwing out
+or clipping harder a bond's prints far from its screen, such as the Rs
+5bn block in the 9.50%2030A at 10.51% on 7 December, cost more on ordinary
+days than it saved on the rare blocks: every limit from 10 to 30bp scored
+worse overall than `MAX_OWN_OFFSET_BP`, and dropping the print entirely
+worse still (12.3 to 13.6bp). Averaging a bond's last two or three gaps,
+for bonds whose trades bounce between buyers and sellers, was clearly
+worse (13.4 and 14.3bp): the latest gap carries the news.
+
 `backtest` reruns all of that on the current database, and `signals.run`
 stores its error bands so the page can print them beside each forecast.
 
@@ -70,6 +100,10 @@ HALF_LIFE_DAYS = 2.0       # how fast a bond's own last gap stops counting
 # 10.70%2035A printed 68bp through its quote) should not become tomorrow's
 # forecast for that bond.
 MAX_OWN_OFFSET_BP = 40.0
+# How much of the screen's move since a bond last traded is read as the
+# screen catching up with that trade, and so taken out of its gap. See
+# "The screen catching up" above: half, tested walk-forward in December 2026.
+SCREEN_CATCH_UP = 0.5
 BACKTEST_START = 60        # days of history before the first scored forecast
 
 
@@ -99,8 +133,15 @@ def _market_gap(gaps: pd.DataFrame, last: int) -> tuple[float | None, int]:
     return None, 0
 
 
-def adjustments(gaps: pd.DataFrame, last: int) -> pd.DataFrame | None:
+def adjustments(gaps: pd.DataFrame, last: int, mids: pd.DataFrame | None = None,
+                quote_row: int | None = None) -> pd.DataFrame | None:
     """Per-bond adjustment to the quote, bp, knowing trades to row `last`.
+
+    `mids` and `quote_row` name the quote the adjustment will be added to.
+    Where that quote is newer than a bond's last trade and has moved since,
+    `SCREEN_CATCH_UP` of the move is taken out of the trade's gap: the
+    screen has partly caught up already, and adding the whole gap on top
+    would count that part twice. Without them the gap is used as it was.
 
     The one place the rule lives: `forecast` and `backtest` both call it,
     so the page can never show a forecast the test did not score.
@@ -116,6 +157,11 @@ def adjustments(gaps: pd.DataFrame, last: int) -> pd.DataFrame | None:
     ever = present.any(axis=0)
     own = pd.Series(np.where(ever, known[row, np.arange(known.shape[1])], np.nan),
                     index=gaps.columns)
+    if mids is not None and quote_row is not None:
+        quotes = mids.reindex(columns=gaps.columns).to_numpy() * 100.0
+        moved = quotes[quote_row] - quotes[row, np.arange(known.shape[1])]
+        # No quote on either day: no move to allow for.
+        own = own - SCREEN_CATCH_UP * np.nan_to_num(moved)
     age = pd.Series(np.where(ever, last - row, np.nan), index=gaps.columns)
     own = market + (own - market).clip(-MAX_OWN_OFFSET_BP, MAX_OWN_OFFSET_BP)
     weight = (0.5 ** (age / HALF_LIFE_DAYS)).fillna(0.0)
@@ -140,7 +186,7 @@ def forecast(conn, obs_date: str) -> dict | None:
     if not len(with_trades):
         return None
     last = int(with_trades[-1])
-    table = adjustments(gaps, last)
+    table = adjustments(gaps, last, mids, len(mids) - 1)
     if table is None:
         return None
 
@@ -197,7 +243,7 @@ def backtest(conn) -> pd.DataFrame:
             continue
         move = (actual - quote)[scored] * 100.0      # what the screen missed
         for lag in (1, 2):
-            table = adjustments(gaps, target - lag)
+            table = adjustments(gaps, target - lag, mids, target - 1)
             if table is None:
                 continue
             market_only = table["market_gap_bp"].iloc[0]
