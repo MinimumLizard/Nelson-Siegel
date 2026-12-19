@@ -25,6 +25,7 @@ a standalone trade, and the table says so rather than leaving it implied.
 import argparse
 
 from curves import fit as curve_fit
+from curves import uncertainty
 from pipeline import db
 from signals import (auctions, bills, carry, curve_shape, dealing, execution, executed,
                      liquidity, policy, zscore)
@@ -101,6 +102,44 @@ def describe_dealing(deals: dict, obs_date: str) -> str:
     return line
 
 
+NOISE_MULTIPLE = 2.0      # standard errors inside which a residual is curve noise
+NOISE_TENORS = (1, 2, 5, 10, 15)
+
+
+def residual_text(residual_bp: float, se_bp: float | None) -> str:
+    """A residual, with `~` when it sits inside the curve's own uncertainty.
+
+    The curve is estimated from about 50 quotes, so it is itself a few
+    basis points uncertain, more at the ends than in the middle
+    (`curves/uncertainty.py`). A bond 1bp from a curve that is unsure to
+    within 3bp at that maturity is not rich or cheap to it by anything the
+    fit can measure, and the mark says so rather than leaving the number to
+    look meaningful.
+    """
+    inside = se_bp is not None and abs(residual_bp) < NOISE_MULTIPLE * se_bp
+    return f"{residual_bp:+.1f}" + ("~" if inside else " ")
+
+
+def curve_noise_line(conn, obs_date: str) -> str | None:
+    """One line: the curve's own standard error at a few maturities."""
+    fit = conn.execute("SELECT lambda_years FROM curve_fits WHERE obs_date = ?",
+                       (obs_date,)).fetchone()
+    rows = conn.execute(
+        """SELECT tau_years, residual_bp, weight FROM curve_residuals
+            WHERE obs_date = ? AND source = 'quote' AND weight IS NOT NULL""",
+        (obs_date,)).fetchall()
+    if not fit or not rows:
+        return None
+    cov = uncertainty.covariance([r["tau_years"] for r in rows],
+                                 [r["residual_bp"] for r in rows],
+                                 [r["weight"] for r in rows], fit["lambda_years"])
+    if cov is None:
+        return None
+    errors = uncertainty.standard_error_bp(NOISE_TENORS, cov, fit["lambda_years"])
+    return ("curve's own uncertainty (1 s.e.): " + ", ".join(
+        f"{error:.1f}bp at {tenor}y" for tenor, error in zip(NOISE_TENORS, errors)))
+
+
 def latest_date(conn) -> str | None:
     row = conn.execute("SELECT MAX(obs_date) AS d FROM bond_signals").fetchone()
     return row["d"] if row else None
@@ -125,6 +164,9 @@ def show(conn, obs_date: str, top: int) -> None:
         if fit["n_trades"]:
             line += (f"; vs {fit['n_trades']} trades bias {fit['trade_bias_bp']:+.1f}bp")
         print(line)
+        noise = curve_noise_line(conn, obs_date)
+        if noise:
+            print(noise)
 
     check = curve_fit.trade_check_age(conn, obs_date)
     if check:
@@ -165,6 +207,7 @@ def show(conn, obs_date: str, top: int) -> None:
             WHERE obs_date = ? AND source = 'pdmo_daily'
               AND mid_yield IS NOT NULL""", (obs_date,))}
     facts = liquidity.profile(conn, obs_date)
+    curve_se = uncertainty.on(conn, obs_date)
     # Trading figures run to the last day whose trade file has published; the
     # quote columns run to obs_date. Naming both stops a reader assuming one.
     trades_through = liquidity.last_complete_trade_day(conn, obs_date) or obs_date
@@ -212,7 +255,7 @@ def show(conn, obs_date: str, top: int) -> None:
             deal = f"{expected['expected_yield']:.2f}" if expected else "-"
             line = (f"  {(row['series_label'] or row['isin']):<18}"
                     f"{(f'{quoted:.2f}' if quoted else '-'):>8}{traded:>10}{deal:>7}"
-                    f"{row['residual_bp']:>+8.1f}"
+                    f"{residual_text(row['residual_bp'], curve_se.get(row['isin'])):>8}"
                     f"{row['dislocation_bp']:>+8.1f}{row['zscore']:>7.1f}"
                     f"{(f'{spread:.0f}' if spread else '-'):>6}")
             if show_auction:
@@ -310,7 +353,9 @@ def show(conn, obs_date: str, top: int) -> None:
           "long ago\ndeal = where it is expected to trade next: its quote, moved "
           "by its own last\ntrade against the screen (fading over a few days) and "
           "by the market's"
-          "\nresid = distance from the fitted curve, bp (positive = cheap) | gap = "
+          "\nresid = distance from the fitted curve, bp (positive = cheap); ~ = inside "
+          "two\nstandard errors of the curve's own fit at that maturity, so the curve "
+          "cannot tell\nit from zero | gap = "
           "from its OWN\nrecent norm | z = that in its own standard deviations | "
           "cost = half the bid-offer\non each leg | exp = historical 10-day "
           "reversion at this z\ncarry = entry yield less funding, bp p.a. | roll = "
