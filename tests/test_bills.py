@@ -41,6 +41,23 @@ def test_the_latest_auction_carries_its_changes(tmp_path):
     assert bills.latest(conn, "2026-11-17")["auction_date"] == "2026-11-11"
 
 
+def test_phase_two_adds_to_what_the_auction_sold_once_its_note_is_in(tmp_path):
+    conn = db.connect(tmp_path / "b.sqlite")
+    _auction(conn, "2026-12-02", (9.35, 9.43, 9.95), (9.35, 9.43, 9.95),
+             offered=(30, 15, 15), taken=(4, 1.5, 0.5))
+    before = bills.latest(conn, "2026-12-02")
+    assert before["phase2_lkr"] is None              # the note comes a day later
+    assert "phase II" not in bills.describe_latest(before)
+    db.upsert_phase2_total(conn, "p2", "bill", "2026-12-02", 38 * 10**9, 38 * 10**9)
+    after = bills.latest(conn, "2026-12-03")
+    assert after["phase2_lkr"] == 38 * 10**9
+    assert bills.describe_latest(after).endswith(
+        "Rs 6bn taken of 60bn offered, bids 2.7x; Rs 38bn more in phase II, Rs 44bn in all")
+    db.upsert_phase2_total(conn, "p2", "bill", "2026-12-02", 0, None)
+    assert bills.describe_latest(bills.latest(conn, "2026-12-03")).endswith(
+        "; nothing more in phase II")
+
+
 def test_a_rejected_auction_is_named_with_the_last_one_that_sold(tmp_path):
     conn = db.connect(tmp_path / "b.sqlite")
     _auction(conn, "2026-11-18", (9.35, 9.43, 9.95), (9.35, 9.43, 9.95))

@@ -279,6 +279,32 @@ def test_auction_issuance_prose_layout():
     assert [b["way_pct"] for b in auction.bonds] == [11.90, 12.42, 12.91, 13.01]
     # Prose releases never print the series label.
     assert all(b["series_label"] is None for b in auction.bonds)
+    # One total for the window, all four bonds together, and the demand.
+    assert auction.raised_lkr == 25_000_000_000
+    assert auction.subscribed_lkr == 148_100_000_000
+
+
+@pytest.mark.parametrize("sentence, raised, subscribed", [
+    # 11 December 2026
+    ("Further to the Treasury bond auction held on 11 December 2026, Rs. 8,000 million was "
+     "raised being the maximum amount offered, was raised out of the total market "
+     "subscription of Rs. 51,500 million via the Direct Issuance Window",
+     8_000_000_000, 51_500_000_000),
+    # 11 December 2025: the amount, then a clause, then "was raised"
+    ("Further to the Treasury bond auction held on 11 December 2025, Rs. 10,000 million, "
+     "being the maximum amount offered, was raised out of the total market subscription "
+     "of Rs. 20,350 million via the Direct Issuance Window",
+     10_000_000_000, 20_350_000_000),
+    # 12 January 2026: no subscription figure printed
+    ("Further to the Treasury bond auction held on 12 January 2026, Rs. 9,000 million was "
+     "raised via the Direct Issuance Window", 9_000_000_000, None),
+    # 9 April 2026: nobody took it up
+    ("Further to the Treasury bond auction held on 09 April 2026, no further subscription "
+     "was made under Direct Issuance Window", 0, None),
+])
+def test_an_issuance_window_states_one_total(sentence, raised, subscribed):
+    from pipeline import parse_auction
+    assert parse_auction.window_amounts(sentence) == (raised, subscribed)
 
 
 def test_auction_rejects_unrelated_pdf():

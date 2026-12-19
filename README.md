@@ -225,6 +225,12 @@ rupees**.
   against the bills its announcement offered, with `accepted_lkr` = 0. A
   phase II note prints only its total, so `accepted_lkr` there is set only
   for a single bill or a phase II that raised nothing.
+* **phase2_totals** — the second round of an auction, one row per release:
+  `raw_ref`, `market` ('bill' for a bill auction's phase II, 'bond' for a
+  bond auction's issuance window), `auction_date`, `raised_lkr` (all its
+  bills or bonds together; 0 when nobody took it up), `subscribed_lkr`
+  (what dealers asked for, when printed). It can be most of a week's
+  borrowing: Rs 37.9bn on 2 December 2026 against Rs 6.1bn at the auction.
 * **curve_fits** — one fitted curve per day: `beta0` (long-run level),
   `beta1` (slope; `beta0+beta1` is the short end), `beta2` (curvature),
   `lambda_years`, `n_quotes`, `rmse_bp`, and the daily honesty check

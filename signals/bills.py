@@ -84,10 +84,17 @@ def latest(conn, obs_date: str, sold: bool = False) -> dict | None:
         values = [row[key] for row in rows]
         return sum(values) if all(value is not None for value in values) else None
 
+    # The second round, a day later: one total for all the bills, or None
+    # until its note is in (or when the note states no amount).
+    phase2 = [row["raised_lkr"] for row in conn.execute(
+        "SELECT raised_lkr FROM phase2_totals WHERE market = 'bill' AND auction_date = ?",
+        (dates[0],))]
     return {"auction_date": dates[0], "settlement_date": rows[0]["settlement_date"],
             "rejected": all(row["accepted_lkr"] == 0 for row in rows),
             "offered_lkr": total("offered_lkr"), "bids_lkr": total("bids_lkr"),
-            "accepted_lkr": total("accepted_lkr"), "bills": rows}
+            "accepted_lkr": total("accepted_lkr"),
+            "phase2_lkr": sum(phase2) if phase2 and None not in phase2 else None,
+            "bills": rows}
 
 
 def upcoming(conn, obs_date: str) -> dict | None:
@@ -252,7 +259,20 @@ def describe_latest(result: dict, last_sold: dict | None = None) -> str:
                  f"{result['offered_lkr'] / 1e9:.0f}bn offered")
         if result["bids_lkr"]:
             line += f", bids {result['bids_lkr'] / result['offered_lkr']:.1f}x"
+        line += _phase2_words(result)
     return line
+
+
+def _phase2_words(result: dict) -> str:
+    """"; Rs 39bn more in phase II, Rs 64bn in all", or nothing before the
+    phase II note is in."""
+    extra = result.get("phase2_lkr")
+    if extra is None or result["accepted_lkr"] is None:
+        return ""
+    if extra == 0:
+        return "; nothing more in phase II"
+    return (f"; Rs {extra / 1e9:.0f}bn more in phase II, "
+            f"Rs {(result['accepted_lkr'] + extra) / 1e9:.0f}bn in all")
 
 
 def _yields(result: dict) -> str:

@@ -68,7 +68,8 @@ CREATE TABLE IF NOT EXISTS auctions (
 --                     accepted_lkr = 0 and no yield: the rejection is news.
 --   kind 'phase2'   : the follow-up sale at the auction's yields. The PDMO
 --                     prints only the TOTAL raised, so accepted_lkr is set
---                     only when one bill was on offer or nothing was sold.
+--                     only when one bill was on offer or nothing was sold;
+--                     the total itself is in `phase2_totals`.
 CREATE TABLE IF NOT EXISTS bill_auctions (
     auction_date     TEXT NOT NULL,
     isin             TEXT NOT NULL,   -- LKA...: encodes tenor and maturity
@@ -83,6 +84,20 @@ CREATE TABLE IF NOT EXISTS bill_auctions (
     previous_way_pct REAL,            -- the previous auction's, as printed
     raw_ref          TEXT,
     PRIMARY KEY (auction_date, isin, kind)
+);
+
+-- The second round of an auction, one row per release: a bill auction's
+-- "phase II" and a bond auction's issuance window, where dealers buy more
+-- at the yields the auction set. The release gives ONE total for all the
+-- bills or bonds in it, never a split, so the total lives here and not on
+-- the per-bill or per-bond rows. It can be most of the week's borrowing:
+-- Rs 37.9bn against Rs 6.1bn at the auction itself on 2 December 2026.
+CREATE TABLE IF NOT EXISTS phase2_totals (
+    raw_ref        TEXT PRIMARY KEY,   -- the release (its file id)
+    market         TEXT NOT NULL,      -- 'bill' | 'bond'
+    auction_date   TEXT NOT NULL,      -- the auction it follows
+    raised_lkr     INTEGER,            -- sold in this round; 0 = nobody took it up
+    subscribed_lkr INTEGER             -- what dealers asked for, when the release says
 );
 
 -- The Central Bank's policy rates, one row per day its data library
@@ -340,6 +355,18 @@ def _repair(conn) -> None:
             WHERE parse_status = 'ok' AND substr(url, -36) IN (
                   SELECT raw_ref FROM auctions WHERE way_pct >= 40)""")
 
+    # Phase II notes and bond issuance windows read before `phase2_totals`
+    # existed: their total was only ever written into the parse note. The
+    # same trick re-reads them once; each re-read stores its total (NULL if
+    # the release states none), after which this matches nothing.
+    conn.execute(
+        """UPDATE files SET parse_status = 'failed',
+                            parse_note = 'phase II total not stored yet: re-read'
+            WHERE parse_status = 'ok'
+              AND ((file_type = 'bill_auction' AND parse_note LIKE 'bill phase II:%')
+                   OR (file_type = 'bond_auction' AND parse_note LIKE 'issuance:%'))
+              AND substr(url, -36) NOT IN (SELECT raw_ref FROM phase2_totals)""")
+
 
 def _migrate(conn) -> None:
     for table, columns in ADDED_COLUMNS.items():
@@ -519,6 +546,21 @@ def clear_auction(conn, raw_ref):
     """Forget what a previous parse of this release wrote."""
     conn.execute("DELETE FROM auctions WHERE raw_ref = ?", (raw_ref,))
     conn.execute("DELETE FROM observations WHERE source='auction' AND raw_ref = ?", (raw_ref,))
+    conn.execute("DELETE FROM phase2_totals WHERE raw_ref = ?", (raw_ref,))
+
+
+def upsert_phase2_total(conn, raw_ref, market, auction_date, raised_lkr, subscribed_lkr):
+    """The total one phase II / issuance-window release sold (see the
+    `phase2_totals` table). Replaced if the release is read again."""
+    conn.execute(
+        """INSERT INTO phase2_totals (raw_ref, market, auction_date, raised_lkr, subscribed_lkr)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(raw_ref) DO UPDATE SET
+               market         = excluded.market,
+               auction_date   = excluded.auction_date,
+               raised_lkr     = excluded.raised_lkr,
+               subscribed_lkr = excluded.subscribed_lkr""",
+        (raw_ref, market, auction_date, raised_lkr, subscribed_lkr))
 
 
 def upsert_bill_auction(conn, auction_date, kind, settlement_date, bill, raw_ref):
@@ -553,6 +595,7 @@ def upsert_bill_auction(conn, auction_date, kind, settlement_date, bill, raw_ref
 def clear_bill_auction(conn, raw_ref):
     """Forget what a previous parse of this bill document wrote."""
     conn.execute("DELETE FROM bill_auctions WHERE raw_ref = ?", (raw_ref,))
+    conn.execute("DELETE FROM phase2_totals WHERE raw_ref = ?", (raw_ref,))
 
 
 def record_file(conn, url, **fields):
