@@ -1,0 +1,39 @@
+# Runs the offline test suite on every pull request and on every push to a
+# branch other than main, so a change shows green or red before anyone
+# merges it. The daily data job (daily-update.yml) commits to main twice a
+# day and is left alone here: those commits only change data.
+#
+# The tests use committed fixtures and temporary databases; they never
+# touch the network or data/sgcp.sqlite.
+
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"   # the same as the daily job
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run the tests
+        run: python -m pytest -q
