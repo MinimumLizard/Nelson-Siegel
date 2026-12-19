@@ -257,3 +257,49 @@ def test_reading_a_release_again_replaces_its_rows(tmp_path):
     assert date == "2026-11-18"
     assert note == "bill auction: Rs 80.2bn accepted of Rs 90bn offered, 3 bills"
     assert conn.execute("SELECT COUNT(*) FROM bill_auctions").fetchone()[0] == 3
+
+
+def test_a_phase_two_note_gives_what_dealers_asked_for_too():
+    assert parse_bill_auction.parse_text(PHASE2_TWO_BILLS).subscribed_lkr == 1_732_000_000
+    # The "nobody took it up" note states no subscription at all.
+    assert parse_bill_auction.parse_text(PHASE2_NOTHING).subscribed_lkr is None
+
+
+def test_a_stray_space_inside_the_amount_still_reads():
+    # 2 December 2025, verbatim: "Rs.30, 000 million was raised at phase II".
+    note = parse_bill_auction.parse_text(PHASE2_ONE_BILL.replace(
+        "Rs. 8,000 million was raised", "Rs.30, 000 million was raised"))
+    assert note.raised_lkr == 30_000_000_000
+
+
+def test_a_phase_two_total_is_stored_once_per_note(tmp_path, monkeypatch):
+    conn = db.connect(tmp_path / "bills.sqlite")
+    monkeypatch.setattr(parse_bill_auction, "parse",
+                        lambda path: parse_bill_auction.parse_text(PHASE2_TWO_BILLS))
+    for _ in range(2):                    # read twice: still one total
+        ingest._ingest_bill_auction(conn, _item("bill_auction", "p2"), None, "p2")
+    rows = conn.execute("SELECT * FROM phase2_totals").fetchall()
+    assert [tuple(row) for row in rows] == [
+        ("p2", "bill", "2026-11-18", 1_732_000_000, 1_732_000_000)]
+
+
+def test_old_phase_two_notes_are_read_again_once_to_store_their_totals(tmp_path):
+    path = tmp_path / "bills.sqlite"
+    conn = db.connect(path)
+    uuid = "18d5e49e-8cfd-484a-bf2a-197e9fa627a9"
+    db.record_file(conn, f"https://www.treasury.gov.lk/api/file/{uuid}",
+                   file_type="bill_auction", parse_status="ok",
+                   parse_note="bill phase II: Rs 1.7bn raised across 2 bills")
+    db.record_file(conn, "https://www.treasury.gov.lk/api/file/other", file_type="bill_auction",
+                   parse_status="ok", parse_note="bill auction: Rs 80.2bn accepted of Rs 90bn")
+    conn.commit()
+    status = "SELECT parse_status FROM files WHERE url LIKE ?"
+    conn = db.connect(path)              # the repair runs on every connect
+    assert conn.execute(status, (f"%{uuid}",)).fetchone()[0] == "failed"
+    assert conn.execute(status, ("%other",)).fetchone()[0] == "ok"
+    # Once its total is stored, the note is left alone.
+    db.upsert_phase2_total(conn, uuid, "bill", "2026-11-18", 1_732_000_000, None)
+    db.record_file(conn, f"https://www.treasury.gov.lk/api/file/{uuid}", parse_status="ok")
+    conn.commit()
+    conn = db.connect(path)
+    assert conn.execute(status, (f"%{uuid}",)).fetchone()[0] == "ok"

@@ -86,6 +86,7 @@ class BillAuction:
     settlement_date: date | None = None
     bills: list[dict] = field(default_factory=list)
     raised_lkr: int | None = None     # phase2: the amount raised, all bills together
+    subscribed_lkr: int | None = None  # phase2: what dealers asked for, when printed
 
 
 # How far apart, in points, two characters may sit vertically and still be
@@ -119,9 +120,11 @@ def _mn(value):
 
 
 def _rs_million(flat: str, before: str) -> int | None:
-    """The "Rs. 1,732 million" that follows the phrase `before`."""
-    match = re.search(before + r"\s*Rs\.?\s*([\d,]+(?:\.\d+)?)\s*million", flat, re.I)
-    return _mn(float(match.group(1).replace(",", ""))) if match else None
+    """The "Rs. 1,732 million" that follows the phrase `before`. A stray
+    space inside the number is allowed: "Rs.30, 000 million" (2 December
+    2025)."""
+    match = re.search(before + r"\s*Rs\.?\s*(\d[\d,\s]*?(?:\.\d+)?)\s*million", flat, re.I)
+    return _mn(float(re.sub(r"[,\s]", "", match.group(1)))) if match else None
 
 
 def _plausible_yield(value, where):
@@ -230,7 +233,10 @@ def _phase2(flat, auction_date, settlement_date) -> BillAuction:
     """
     raised = (0 if re.search(r"no further subscription", flat, re.I)
               else _rs_million(flat, r"auction held on [^,]+,"))
-    result = BillAuction(auction_date, "phase2", settlement_date, raised_lkr=raised)
+    # "... out of the total market subscription of Rs. 37,884 million."
+    subscribed = _rs_million(flat, r"total market subscription of")
+    result = BillAuction(auction_date, "phase2", settlement_date, raised_lkr=raised,
+                         subscribed_lkr=subscribed)
     isins = list(dict.fromkeys(BILL_ISIN_RE.findall(flat)))
     yields = []
     # "at the Weighted Average Yield Rates of 9.43% and 9.95%"; once (9

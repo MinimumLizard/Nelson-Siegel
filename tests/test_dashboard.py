@@ -372,6 +372,16 @@ def test_the_bill_card_shows_the_week_and_names_a_rejection(seeded):
     assert "<td>12m</td><td>9.95</td><td>+2</td>" in page
 
 
+def test_the_bill_card_adds_phase_two_to_what_was_sold(seeded):
+    latest = seeded.execute("SELECT MAX(obs_date) d FROM curve_fits").fetchone()["d"]
+    _bill_auction(seeded, latest, "auction", 2 * 10**9, 9.35, 9.35)
+    db.upsert_phase2_total(seeded, "p2", "bill", latest, 30 * 10**9, 31 * 10**9)
+    seeded.commit()
+    page = " ".join(build.render(build.gather(seeded)).split())
+    assert ("<b>Phase II:</b> dealers took Rs 30.0bn more at the auction's yields the "
+            "next day, so Rs 34.0bn was sold in all, against Rs 40bn offered.") in page
+
+
 def test_no_bill_card_without_bill_auctions(seeded):
     assert "Treasury bills" not in build.render(build.gather(seeded))
 

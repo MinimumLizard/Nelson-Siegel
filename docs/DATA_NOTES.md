@@ -425,10 +425,17 @@ Three shapes share one title, "TREASURY BILL AUCTION HELD ON <date>":
   `pipeline/parse_bill_auction.py` reads the page text instead, where each
   bill is its tenor and five values followed by its ISIN;
 * **the phase II note**, posted a day later: prose, ISINs and yields in a
-  sentence, the amount raised as one total never split by bill. Wording
-  varies: "no further subscription was made under phase II" (25 March
-  2026) for a phase II of nothing, and "Yield Rate 9.24%" with no "of" (9
-  September 2026);
+  sentence, the amount raised as one total never split by bill, and
+  usually what dealers asked for ("out of the total market subscription of
+  Rs. 37,884 million"). Both go into `phase2_totals`; the page and the
+  report add the total to what the auction sold, which from December 2026
+  is often most of the week. Wording varies: "no further subscription was
+  made under phase II" (25 March 2026) for a phase II of nothing, "Yield
+  Rate 9.24%" with no "of" (9 September 2026), and "Rs.30, 000 million"
+  with a stray space in the number (2 December 2025). The bond auction's
+  issuance window is the same idea, and its total is stored the same way;
+  there the amount sometimes comes before a clause ("Rs. 10,000 million,
+  being the maximum amount offered, was raised", 11 December 2025);
 * **an outright rejection**, so far only 25 November 2026: "the Issuer
   has decided not to accept any bids received under this auction", with no
   table. It is stored against the bills its announcement offered.
@@ -876,6 +883,12 @@ Quirks seen:
   the OPR alone (27 December 2024, 20 and 22 January 2025, among others)
   while the corridor has values. A blank is a gap, not a change.
 * "9" for 9.00 (23 November 2026).
+* Now and then pressing Next re-shows the search page (status 200, still
+  `Search_Criteria.aspx`) instead of redirecting to the series page. In mid-December 2026 it
+  happened on five of eight nightly runs, and in a test on 19 December on
+  one walk in ten; the same walk seconds later went through every time.
+  `fetch_table` walks the form again from the first page with a fresh
+  session, up to four times a night, before giving up until the next run.
 * On 1 April 2024 alone the corridor reads 9.00/10.00% between
   8.50/9.50% on either side. No decision was taken; `signals/policy.py`
   undoes a one-day slip like that before reading changes.

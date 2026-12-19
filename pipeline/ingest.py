@@ -336,7 +336,14 @@ def _ingest_auction(conn, item: WorkItem, path, raw_ref):
             db.upsert_auction_observation(conn, iso, bond["isin"],
                                           bond["way_pct"], bond["accepted_lkr"],
                                           raw_ref)
-    return iso, f"{parsed.kind}: {len(parsed.bonds)} bonds ({labelled} with a series label)"
+    raised = ""
+    if parsed.kind == "issuance":
+        db.upsert_phase2_total(conn, raw_ref, "bond", iso, parsed.raised_lkr,
+                               parsed.subscribed_lkr)
+        if parsed.raised_lkr is not None:
+            raised = f", Rs {parsed.raised_lkr / 1e9:,.1f}bn raised"
+    return iso, (f"{parsed.kind}: {len(parsed.bonds)} bonds "
+                 f"({labelled} with a series label){raised}")
 
 
 def _ingest_bill_announcement(conn, item: WorkItem, path, raw_ref):
@@ -387,6 +394,8 @@ def _ingest_bill_auction(conn, item: WorkItem, path, raw_ref):
     if parsed.kind == "rejected":
         return iso, f"bill auction: every bid rejected ({len(bills)} bills offered)"
     if kind == "phase2":
+        db.upsert_phase2_total(conn, raw_ref, "bill", iso, parsed.raised_lkr,
+                               parsed.subscribed_lkr)
         raised = ("nothing" if parsed.raised_lkr == 0 else
                   f"Rs {parsed.raised_lkr / 1e9:,.1f}bn" if parsed.raised_lkr else "an amount")
         plural = "s" if len(bills) != 1 else ""

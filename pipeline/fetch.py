@@ -96,6 +96,19 @@ def polite_post(url: str, data: dict | None = None,
     return _polite("POST", url, data=data, json=json)
 
 
+def forget_cookies(domain: str) -> None:
+    """Drop the shared session's cookies for one site, so the next request
+    there starts a new session on the server, as a fresh run would.
+
+    Used by pipeline/policy_rates.py before it walks the Central Bank's
+    form again after a hiccup.
+    """
+    try:
+        _session.cookies.clear(domain=domain)
+    except KeyError:      # no cookie for that site yet: nothing to forget
+        pass
+
+
 def _polite(method: str, url: str, **body) -> requests.Response:
     last_error: Exception | None = None
     for attempt in range(config.MAX_RETRIES):

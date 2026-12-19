@@ -760,6 +760,18 @@ def _bill_card(data) -> str:
                  f'against the previous auction, bp · bids is bids over the '
                  f'amount offered.</p>')
     notes = []
+    extra = (shown or {}).get("phase2_lkr")
+    if extra is not None and shown.get("accepted_lkr") is not None:
+        sold = shown["accepted_lkr"] + extra
+        offered = (f', against Rs {shown["offered_lkr"] / 1e9:.0f}bn offered'
+                   if shown.get("offered_lkr") else "")
+        notes.append(
+            '<b>Phase II:</b> nothing more was taken at the auction\'s yields the next day.'
+            if extra == 0 else
+            f'<b>Phase II:</b> dealers took Rs {extra / 1e9:.1f}bn more at the auction\'s '
+            f'yields the next day, so Rs {sold / 1e9:.1f}bn was sold in all{offered}. '
+            f'The PDMO gives one total for all the bills, so "taken" above is the '
+            f'auction alone.')
     coming = info.get("upcoming")
     if coming:
         amounts = ", ".join(f'{bill["name"]} {bill["offered_lkr"] / 1e9:.0f}'

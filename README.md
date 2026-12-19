@@ -126,6 +126,7 @@ python -m curves.fit --calibrate               # re-choose lambda, then refit al
 python -m signals.run                          # rebuild rich/cheap + switch signals
 python -m signals.report                       # today's ranked candidates vs costs
 python -m signals.validate                     # does each signal pay, on the screen and on trades?
+python -m signals.fills                        # your own fills vs the deal column (private/fills.csv)
 python research/curve_models.py                # seven yield curves, scored out of sample
 
 pytest                                         # offline: runs against committed fixtures
@@ -136,6 +137,22 @@ python -m pipeline.inspect_samples --list-extra bond_auction_2026
 python -m pipeline.inspect_samples --download <url>...
 python -m pipeline.inspect_samples --dump data/samples/*
 ```
+
+### Your own fills (kept out of this repository)
+
+`python -m signals.fills` tests the `deal` column against the trades you
+actually did. For each dealer fill it shows the deal level and the screen
+from the evening before and that day's executed trades in the same bond.
+It then splits the gap in two: what you paid against the day's average
+trade, and how far the deal column missed the market that day. Auction
+fills are measured against the auction's weighted average; forwards are
+listed but not compared, because their yield includes the financing.
+
+This repository and its page are public, so the fills never go into
+either. Keep them in `private/fills.csv` in your own copy (git ignores
+`private/`), or point `--csv` anywhere else. The results print to your
+terminal and nowhere else. The CSV format is at the top of
+`signals/fills.py`.
 
 ## Data flow and layout
 
@@ -208,6 +225,12 @@ rupees**.
   against the bills its announcement offered, with `accepted_lkr` = 0. A
   phase II note prints only its total, so `accepted_lkr` there is set only
   for a single bill or a phase II that raised nothing.
+* **phase2_totals** — the second round of an auction, one row per release:
+  `raw_ref`, `market` ('bill' for a bill auction's phase II, 'bond' for a
+  bond auction's issuance window), `auction_date`, `raised_lkr` (all its
+  bills or bonds together; 0 when nobody took it up), `subscribed_lkr`
+  (what dealers asked for, when printed). It can be most of a week's
+  borrowing: Rs 37.9bn on 2 December 2026 against Rs 6.1bn at the auction.
 * **curve_fits** — one fitted curve per day: `beta0` (long-run level),
   `beta1` (slope; `beta0+beta1` is the short end), `beta2` (curvature),
   `lambda_years`, `n_quotes`, `rmse_bp`, and the daily honesty check

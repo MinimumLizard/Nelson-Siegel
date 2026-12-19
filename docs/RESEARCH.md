@@ -39,6 +39,9 @@ every idea below had to pass all three:
 | React faster: predict tomorrow's market from today's data | Executed yields have no day-to-day memory (autocorrelation +0.08). Every predictor did worse than "no change" out of sample | Not available from this data |
 | The screen lags the trades | Today's screen move correlates **+0.56** with yesterday's trades; trades don't follow the screen (+0.05) | The real finding. See section 1 |
 | Where a bond will actually deal | Quote plus recent trade gaps: **12.4bp** error against 26.0bp for the screen (built 16 November) | Edge kept: the `deal` column |
+| Deal column: allow for the screen catching up | Take half the screen's move since a bond's last trade out of its gap: **11.95 → 11.92bp** with the trade file in, **15.45 → 15.22bp** a day behind (13.42 → 13.07 on the second half, chosen on the first) | Small gain, kept (December). See `signals/dealing.py` |
+| Deal column: ignore far-off prints | Clipping a bond's own gap harder (10 to 30bp from the market) or dropping it: **12.0 to 13.6bp**, all worse than 11.95 | Rejected: costs more on ordinary days than it saves on rare blocks |
+| Deal column: smooth bonds whose trades bounce | Average of the last 2 or 3 gaps: **13.4 and 14.3bp** | Rejected: the latest gap carries the news |
 | Buy at auctions instead of the secondary market | Auctions clear **+1.0bp** from the bond's next trade (median, n 47, cheaper 51% of the time) | No discount. The "+20bp" against the screen is the lag again |
 | Freshly auctioned bonds run cheap | 5bp on the screen; **1.5 to 3bp** on trades, t 0.5 to 1.1 | Small and unproven. Page wording corrected |
 | Near-identical "twin" bonds | Deviations exceed one switch's cost on **0 to 3%** of days | No arbitrage |
@@ -346,9 +349,12 @@ one. The places to look next:
 2. **Intraday prices.** Dealer runs, broker screens, or exchange-traded debt
    on the CSE would let the model see the market as it moves, not a day
    later.
-3. **Your own executions.** The `fills` table is ready. A few dozen of your
-   trades would measure the real cost of dealing (the 5-to-17bp uncertainty
-   above). That decides whether anything near the line is worth doing.
+3. **Your own executions.** `python -m signals.fills` now measures them
+   against the deal column, the screen and the day's executed trades. It
+   reads them from a private file and prints locally, so neither the
+   fills nor the results are in this public repository. More of them
+   would pin down the real cost of dealing (the 5-to-17bp uncertainty
+   above), which decides whether anything near the line is worth doing.
 4. **Your positions.** With holdings entered, the page can mark them at
    dealing levels rather than the screen, and show risk on executed
    volatility.

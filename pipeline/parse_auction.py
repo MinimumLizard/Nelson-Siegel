@@ -87,6 +87,9 @@ class Auction:
     kind: str                      # 'auction' (table) | 'issuance' (prose)
     settlement_date: date | None = None
     bonds: list[dict] = field(default_factory=list)
+    # Issuance windows only: one total for all the bonds in the release.
+    raised_lkr: int | None = None
+    subscribed_lkr: int | None = None
 
 
 def _clean(cell) -> str:
@@ -319,6 +322,8 @@ def parse(path) -> Auction:
         _parse_table(table, result, path)
     else:
         _parse_prose(flat, result)
+    if result.kind == "issuance":
+        result.raised_lkr, result.subscribed_lkr = window_amounts(flat)
 
     if not result.bonds:
         raise ParseError("no bond ISINs found in the release")
@@ -372,6 +377,28 @@ def _parse_table(table, result: Auction, path) -> None:
             "bids_lkr": pick(bids, index),
             "accepted_lkr": pick(accepted, index),
         })
+
+
+def window_amounts(flat: str) -> tuple[int | None, int | None]:
+    """(raised, subscribed) in whole rupees from an issuance-window release.
+
+    The amount raised is the first one after "auction held on <date>,",
+    however the sentence goes on: "Rs. 9,000 million was raised via the
+    Direct Issuance Window" (12 January 2026), "Rs. 10,000 million, being
+    the maximum amount offered, was raised out of the total market
+    subscription of Rs. 20,350 million" (11 December 2025). "No further
+    subscription was made" (9 April 2026) is a window that raised nothing.
+    It is one total for all the bonds named. Either amount is None when
+    the release does not state it.
+    """
+    def amount(before):
+        match = re.search(before + r"\s*Rs\.?\s*(\d[\d,\s]*?(?:\.\d+)?)\s*million", flat, re.I)
+        return (db.lkr_from_millions(float(re.sub(r"[,\s]", "", match.group(1))))
+                if match else None)
+
+    raised = (0 if re.search(r"no further subscription", flat, re.I)
+              else amount(r"auction held on [^,]+,"))
+    return raised, amount(r"total market subscription of")
 
 
 def _parse_prose(flat: str, result: Auction) -> None:
