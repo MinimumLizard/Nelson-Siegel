@@ -27,6 +27,14 @@ replays in five requests:
 5. post the selection: the server redirects to the result, an HTML table
    with one row per series and one column per day.
 
+Now and then step 3 shows the search page again instead of moving on: on
+five of eight nightly runs at worst, in mid-December 2026. Nothing in the
+page says why, and the same walk a few seconds later goes through, so
+`fetch_table` starts again from step 1 with a fresh session, up to
+`WALK_ATTEMPTS` times, before it gives up for the night. Any other failure
+(a series renamed, the site down) is not retried here: the first is a
+change to look at, the second is what `fetch`'s own retries are for.
+
 **What the data cannot say.** It records the rate each day, so a change
 shows on the day it took effect, and a review that left the rate where it
 was does not show at all. `signals/policy.py` reads decisions as the days
@@ -39,6 +47,8 @@ picked up, and the whole history from `FIRST_DATE` when the table is empty.
 import datetime as dt
 import logging
 import re
+import time
+from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
 
@@ -57,6 +67,14 @@ FIRST_DATE = dt.date(2024, 1, 1)   # two corridor moves before the OPR began
 REFETCH_DAYS = 90
 MAX_PLAUSIBLE_RATE_PCT = 40.0
 FORM = "ctl00$ContentPlaceHolder1$"
+WALK_ATTEMPTS = 4                    # walks of the whole form, at most, per night
+WALK_PAUSES_SECONDS = (5, 15, 30)    # before the second, third and fourth
+
+
+class LibraryHiccup(ParseError):
+    """The library showed its search page again instead of moving on to the
+    series page. It does that now and then and goes through on a second try,
+    so `fetch_table` walks the form again rather than giving up."""
 
 
 def _hidden_fields(html: str) -> dict:
@@ -94,7 +112,25 @@ def _series_ids(listing: str) -> dict:
 
 
 def fetch_table(start: dt.date, end: dt.date) -> str:
-    """The result page for SERIES from `start` to `end` (see the module notes)."""
+    """The result page for SERIES from `start` to `end` (see the module notes),
+    walking the form again from the start, with a fresh session, if the
+    library hiccups on the way."""
+    for attempt in range(1, WALK_ATTEMPTS + 1):
+        try:
+            return _walk(start, end)
+        except LibraryHiccup as error:
+            if attempt == WALK_ATTEMPTS:
+                raise LibraryHiccup(f"{error}, on all {WALK_ATTEMPTS} attempts") from error
+            pause = WALK_PAUSES_SECONDS[attempt - 1]
+            log.warning("policy rates: %s (attempt %d of %d); starting again in %ds",
+                        error, attempt, WALK_ATTEMPTS, pause)
+            fetch.forget_cookies(urlsplit(LIBRARY).hostname)
+            time.sleep(pause)
+    raise AssertionError("unreachable")       # the loop returns or raises
+
+
+def _walk(start: dt.date, end: dt.date) -> str:
+    """One walk through the form's five requests (see the module notes)."""
     page = fetch.polite_get(LIBRARY).text
     page = fetch.polite_post(LIBRARY, data={
         **_state(_hidden_fields(page)), "__EVENTTARGET": FORM + "drpFrequency",
@@ -106,7 +142,8 @@ def fetch_table(start: dt.date, end: dt.date) -> str:
         FORM + "txtDateFrom": start.isoformat(), FORM + "txtDateTo": end.isoformat(),
         FORM + "isbreakdownRequired": "on", FORM + "btnNext2": "Next"})
     if "SelectItems" not in response.url:
-        raise ParseError("the data library did not move on to its series page")
+        raise LibraryHiccup("the data library showed its search page again "
+                            "instead of moving on to its series page")
     fields = _hidden_fields(response.text)
     listing = fetch.polite_post(response.url.split("?")[0] + "/getDataItemsAll", json={
         "ischecked": "1", "fre": fields.get(FORM + "hdfFrequency", ""),

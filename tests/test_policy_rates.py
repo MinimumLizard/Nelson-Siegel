@@ -100,6 +100,59 @@ def test_the_form_is_walked_in_five_requests(monkeypatch):
     assert selection["ctl00$ContentPlaceHolder1$hdf_SelectedItemValues"] == "14343,8780,8784"
 
 
+def _library_that_hiccups(monkeypatch, hiccups):
+    """A fake library whose Next button goes nowhere the first `hiccups`
+    times it is pressed. Returns the log of requests, cookie resets and pauses."""
+    log = []
+    items_url = "https://www.cbsl.lk/eResearch/Modules/RD/SearchPages/SelectItems.aspx?R=x"
+    presses = {"n": 0}
+
+    def get(url):
+        log.append("GET")
+        return _Page(FORM_PAGE)
+
+    def post(url, data=None, json=None):
+        log.append("POST")
+        if url.endswith("/getDataItemsAll"):
+            return _Page("", payload={"d": LISTING})
+        if url == items_url:
+            return _Page(RESULT, url.replace("SelectItems", "Search_Result"))
+        if data.get("ctl00$ContentPlaceHolder1$btnNext2"):
+            presses["n"] += 1
+            if presses["n"] <= hiccups:     # the search page again, not the series page
+                return _Page(FORM_PAGE, "https://www.cbsl.lk/eResearch/Modules/RD/"
+                                        "SearchPages/Search_Criteria.aspx")
+            return _Page(ITEMS_PAGE, items_url)
+        return _Page(FORM_PAGE)
+
+    monkeypatch.setattr(policy_rates.fetch, "polite_get", get)
+    monkeypatch.setattr(policy_rates.fetch, "polite_post", post)
+    monkeypatch.setattr(policy_rates.fetch, "forget_cookies",
+                        lambda domain: log.append(f"forget {domain}"))
+    monkeypatch.setattr(policy_rates.time, "sleep", lambda seconds: log.append(f"sleep {seconds}"))
+    return log
+
+
+def test_a_hiccup_on_the_way_is_walked_again_from_the_start(monkeypatch):
+    log = _library_that_hiccups(monkeypatch, hiccups=1)
+    html = policy_rates.fetch_table(dt.date(2026, 12, 1), dt.date(2026, 12, 18))
+    assert html == RESULT
+    # Three requests up to the hiccup, a fresh session and a pause, then all five.
+    assert log == ["GET", "POST", "POST", "forget www.cbsl.lk",
+                   f"sleep {policy_rates.WALK_PAUSES_SECONDS[0]}",
+                   "GET", "POST", "POST", "POST", "POST"]
+
+
+def test_a_library_that_never_moves_on_gives_up_after_every_attempt(monkeypatch):
+    log = _library_that_hiccups(monkeypatch, hiccups=99)
+    with pytest.raises(ParseError, match=f"on all {policy_rates.WALK_ATTEMPTS} attempts"):
+        policy_rates.fetch_table(dt.date(2026, 12, 1), dt.date(2026, 12, 18))
+    assert log.count("GET") == policy_rates.WALK_ATTEMPTS
+    assert [entry for entry in log if entry.startswith("sleep")] == \
+        [f"sleep {seconds}" for seconds in policy_rates.WALK_PAUSES_SECONDS]
+    assert len(policy_rates.WALK_PAUSES_SECONDS) == policy_rates.WALK_ATTEMPTS - 1
+
+
 def test_storing_twice_keeps_one_row_and_a_blank_never_erases(tmp_path):
     conn = db.connect(tmp_path / "p.sqlite")
     policy_rates.store(conn, {"2026-11-20": {"opr_pct": 9.0, "sdfr_pct": 8.5, "slfr_pct": 9.5}})

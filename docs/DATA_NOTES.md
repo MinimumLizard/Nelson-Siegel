@@ -876,6 +876,12 @@ Quirks seen:
   the OPR alone (27 December 2024, 20 and 22 January 2025, among others)
   while the corridor has values. A blank is a gap, not a change.
 * "9" for 9.00 (23 November 2026).
+* Now and then pressing Next re-shows the search page (status 200, still
+  `Search_Criteria.aspx`) instead of redirecting to the series page. In mid-December 2026 it
+  happened on five of eight nightly runs, and in a test on 19 December on
+  one walk in ten; the same walk seconds later went through every time.
+  `fetch_table` walks the form again from the first page with a fresh
+  session, up to four times a night, before giving up until the next run.
 * On 1 April 2024 alone the corridor reads 9.00/10.00% between
   8.50/9.50% on either side. No decision was taken; `signals/policy.py`
   undoes a one-day slip like that before reading changes.
