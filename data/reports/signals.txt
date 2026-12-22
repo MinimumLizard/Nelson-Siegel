@@ -1,11 +1,11 @@
 
-LKR government bond relative value — 2026-12-21
-curve: 52 bonds, fit RMSE 5.3bp, lambda 2.82y
+LKR government bond relative value — 2026-12-22
+curve: 52 bonds, fit RMSE 5.4bp, lambda 2.82y
 curve's own uncertainty (1 s.e.): 2.3bp at 1y, 1.3bp at 2y, 1.0bp at 5y, 1.2bp at 10y, 1.9bp at 15y
-vs executed trades: -5.0bp bias over 12 trades on 2026-12-18 (3d ago)
-execution: trades printing 3bp cheaper than the quote mid over the last 20 days (n=96)
-dealing: expect trades 1bp above the quote mid (last 2 trading days of trades, to 2026-12-18); half of next-day trades have landed within 10bp of the deal column, four in five within 22bp
-  (the trade file for 2026-12-21 is not in yet, so this is a day staler)
+vs executed trades: +5.1bp bias over 7 trades on 2026-12-21 (1d ago)
+execution: trades printing 2bp cheaper than the quote mid over the last 20 days (n=98)
+dealing: expect trades 1bp above the quote mid (last 2 trading days of trades, to 2026-12-21); half of next-day trades have landed within 10bp of the deal column, four in five within 22bp
+  (the trade file for 2026-12-22 is not in yet, so this is a day staler)
 policy: OPR 9.00% (corridor 8.50-9.50), raised 25bp on 2026-11-20; against it, 3m bill 9.34% (+34bp), 12m bill 9.95% (+95bp)
 rich/cheap: on executed trades, net of the market, a reading of |z| >= 1 has been worth +0.1bp over the next 10 trading days (t 0.1, 1,366 cases): not distinguishable from nothing
 risk: over 20 trading days executed yields have moved 1.6x as much as the screen (55bp against 33bp, 1 sd, median often-traded bond)
@@ -18,14 +18,14 @@ bills: 2026-12-16: 3m 9.34% (-1), 6m 9.43% (+0), 12m 9.95% (+0); Rs 25bn taken o
 
 cheapest at the top, richest at the bottom
   series               quote    traded   deal   resid     gap      z   b/o  carry  roll  per dur   Rs bn  days   auction  cover
-  11.00%2029A          10.89  10.95/3d  10.94   +2.6     +8.7    2.3    18     89   +83       77    35.8    21      10d*   2.3x
-  11.00%2030A          11.10  11.15/3d  11.14   +0.9~    +3.2    1.5    10    110   +88       72    17.9    16       53d   2.4x
-  11.50%2032A          11.67  11.71/3d  11.70   -5.1     +0.7    0.1    13    167   +81       59    59.6    30      10d*   2.4x
-  12.00%2031A          11.38 11.45/14d  11.39  -12.2     -4.0   -0.7    12    138   +85       61    18.2    23       69d   3.5x
-  10.00%2030A          11.14  11.17/3d  11.16   -1.0~    -2.2   -0.8    13    114   +87       71    16.9    28      101d   1.5x
-  11.50%2035A          12.09  12.06/5d  12.06   +2.7     -5.7   -1.8    14    209   +64       54     3.2    11      118d   5.7x
-  11.70%2034A          11.98  11.96/3d  11.93   -3.4     -6.1   -2.0    14    198   +67       54    68.6    37      10d*   2.8x
-  10.85%2036A          12.10  12.02/3d  12.00  -12.3    -14.6   -3.0    18    210   +56       48    27.2    27       53d   1.8x
+  11.00%2029A          10.89  10.95/4d  10.93   +2.5     +8.4    2.1    18     90   +83       77    35.8    21      11d*   2.3x
+  11.00%2030A          11.10  11.15/4d  11.13   +1.0~    +3.2    1.5    11    110   +88       72    17.8    15       54d   2.4x
+  11.50%2032A          11.68  11.75/1d  11.76   -3.7     +2.1    0.4    13    169   +81       59    62.6    29      11d*   2.4x
+  12.00%2031A          11.38 11.45/15d  11.39  -12.3     -4.0   -0.7    11    138   +86       61    16.7    20       70d   3.5x
+  10.00%2030A          11.14  11.17/4d  11.15   -1.7~    -2.7   -1.0    14    114   +87       71    15.7    26      102d   1.5x
+  11.50%2035A          12.09  12.06/6d  12.08   +2.7     -5.6   -1.7    14    210   +64       55     2.9    10      119d   5.7x
+  11.70%2034A          11.98  11.96/4d  11.94   -3.2     -5.9   -1.9    14    198   +68       54    67.8    35      11d*   2.8x
+  10.85%2036A          12.10  12.10/1d  12.10  -12.3    -14.3   -2.8    18    210   +56       48    27.8    28       54d   1.8x
 
   * still inside the post-auction window: on the screen, freshly auctioned
     bonds have sat about 5bp cheap to their own norm for a fortnight; on
@@ -35,33 +35,33 @@ cheapest at the top, richest at the bottom
 
 cheap to their own norm
   series               quote    traded   deal   resid     gap      z   b/o   Rs bn  days
-  11.00%2029B          10.96  11.01/3d  11.00   +0.2~    +7.9    2.1    15    11.9    15
-  9.50%2030A           11.05  11.10/5d  11.07   +2.1     +2.6    1.1    13    20.6    19
-  9.00%2033B           11.87  11.85/3d  11.83   +0.1~    +1.2    0.3    17    33.0    22
-  11.20%2033           11.78  11.75/5d  11.76   +4.3     +0.5    0.1    10     9.4    15
+  11.00%2029B          10.95  11.05/1d  11.05   -0.1~    +7.4    1.9    15    15.2    16
+  9.50%2030A           11.05  11.10/6d  11.07   +2.4     +2.8    1.2    13    20.1    18
+  9.00%2033B           11.88  11.82/1d  11.82   +0.5~    +1.6    0.4    16    33.2    23
+  11.20%2033           11.77  11.75/6d  11.77   +4.1     +0.3    0.1    10     8.0    13
 
 rich to their own norm
   series               quote    traded   deal   resid     gap      z   b/o   Rs bn  days
-  10.75%2034A          11.93  11.90/3d  11.85   -3.4     -5.3   -2.0    13    11.6    19
-  11.60%2031A          11.29  11.23/3d  11.21   -0.8~    -4.1   -0.8    10    12.1    19
-  11.00%2030B          11.21  11.20/3d  11.18   -0.4~    -1.0   -0.5    12    32.0    35
-  9.00%2033A           11.77  11.82/3d  11.80   -3.3     -0.8   -0.3    18    21.4    20
+  10.75%2034A          11.94  11.90/4d  11.88   -2.8     -4.6   -1.7    13     9.2    16
+  11.00%2030B          11.20  11.31/1d  11.30   -1.3~    -1.9   -0.9    12    35.4    33
+  9.75%2030A           11.13  11.20/5d  11.16   +0.0~    -1.2   -0.6    11    22.7    11
+  11.60%2031A          11.29  11.23/4d  11.24   -0.2~    -3.3   -0.6    10     9.2    16
 
 SWITCH CANDIDATES — both legs in the core book; buy the cheap, sell the rich
   buy                 sell                     gap      z   cost    exp  verdict
-  11.00%2030A         10.85%2036A             17.8   -3.2     14   13.1  below costs
-  11.00%2029A         10.85%2036A             23.3    3.1     18   13.1  below costs
-  11.00%2029A         11.70%2034A             14.8    2.7     16    6.6  below costs
-  11.50%2032A         10.85%2036A             15.2    2.6     15    6.6  below costs
-  11.00%2029A         11.50%2035A             14.4    2.6     16    6.6  below costs
-  10.00%2030A         10.85%2036A             12.4    2.6     15    6.6  below costs
+  11.00%2030A         10.85%2036A             17.6   -2.9     14    6.6  below costs
+  11.00%2029A         10.85%2036A             22.7    2.8     18    6.6  below costs
+  11.50%2032A         10.85%2036A             16.4    2.7     15    6.6  below costs
+  11.00%2029A         11.70%2034A             14.4    2.5     16    6.6  below costs
+  11.00%2029A         11.50%2035A             14.0    2.4     16    6.6  below costs
+  10.00%2030A         10.85%2036A             11.6    2.3     16    6.6  below costs
 
 CURVE SHAPE — yield at the long point less the 2-year, bp (+ = upward sloping)
   pair     today   norm     z   20d    range since 2025-12-01  cost   exp  verdict
-  2s5s        88     97  -1.5    -4                 76 .. 116    15   7.1  below costs
+  2s5s        88     97  -1.4    -6                 76 .. 116    15   7.1  below costs
   2s8s       144    154  -1.0   -12                131 .. 188    16   5.3  below costs
-  2s10s      157    176  -1.6   -20                153 .. 216    17   3.5  below costs
-  2s12s      179    189  -0.8   -18                163 .. 218    17   2.1  below costs
+  2s10s      157    176  -1.6   -24                153 .. 216    17   3.5  below costs
+  2s12s      179    189  -0.7   -19                163 .. 218    18   2.1  below costs
   norm = its own 60-day average, excluding today | z = today against that,
   + = steeper than usual | cost = half the bid-offer near each point, summed |
   exp = how far a spread 1.5 sd from its norm has come back over the next
@@ -81,8 +81,8 @@ on each leg | exp = historical 10-day reversion at this z
 carry = entry yield less funding, bp p.a. | roll = price gain from ageing down
 the curve | per dur = the two together per year of duration, which is the only
 one of them that is not mostly a bet on duration
-Rs bn / days = turnover and days traded over the 60 days to 2026-12-18 — the last day
-whose trade file has published. The quote columns run to 2026-12-21; the two feeds
+Rs bn / days = turnover and days traded over the 60 days to 2026-12-21 — the last day
+whose trade file has published. The quote columns run to 2026-12-22; the two feeds
 publish on different clocks.
 auction = days since it was last sold | * = inside the 14-day post-auction window
 33 scored bond(s) not shown: quoted wider than 50bp, or traded on fewer than 10 of the last 60 days.
