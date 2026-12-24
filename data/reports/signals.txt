@@ -10,7 +10,8 @@ policy: OPR 9.00% (corridor 8.50-9.50), raised 25bp on 2026-11-20; against it, 3
 rich/cheap: on executed trades, net of the market, a reading of |z| >= 1 has been worth +0.1bp over the next 10 trading days (t 0.1, 1,367 cases): not distinguishable from nothing
 risk: over 20 trading days executed yields have moved 1.6x as much as the screen (55bp against 33bp, 1 sd, median often-traded bond)
 funding: 10.01% = 9.96% 12m bill + 5bp (bill as of 2026-12-22)
-bills: 2026-12-22: 3m 9.32% (-2), 6m 9.43% (+0), 12m 9.95% (+0); Rs 49bn taken of 60bn offered, bids 3.0x
+bills: 2026-12-22: 3m 9.32% (-2), 6m 9.43% (+0), 12m 9.95% (+0); Rs 49bn taken of 60bn offered, bids 3.0x; Rs 17bn more in phase II, Rs 66bn in all
+  next: 2026-12-30, Rs 80bn offered (3m 40, 6m 20, 12m 20)
   tested: bond yields have moved the bills' way in the week BEFORE each auction (rank correlation +0.40); trading bonds the bills' way from the day after the result to a week after the auction has made -2.9bp (t -0.7, 42 auctions): not a signal
 
 === CORE BOOK — 7 auction benchmark(s), actually trading ===
