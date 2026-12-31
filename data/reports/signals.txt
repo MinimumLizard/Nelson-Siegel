@@ -1,46 +1,44 @@
 
 LKR government bond relative value — 2026-12-30
-curve: 52 bonds, fit RMSE 5.1bp, lambda 2.82y
+curve: 52 bonds, fit RMSE 5.1bp, lambda 2.82y; vs 14 trades bias -4.0bp
 curve's own uncertainty (1 s.e.): 2.2bp at 1y, 1.3bp at 2y, 0.9bp at 5y, 1.1bp at 10y, 1.7bp at 15y
-vs executed trades: -2.4bp bias over 14 trades on 2026-12-29 (1d ago)
-execution: trades printing 1bp cheaper than the quote mid over the last 20 days (n=104)
-dealing: expect trades 2bp above the quote mid (last 2 trading days of trades, to 2026-12-29); half of next-day trades have landed within 10bp of the deal column, four in five within 22bp
-  (the trade file for 2026-12-30 is not in yet, so this is a day staler)
-policy: OPR 9.00% (corridor 8.50-9.50), raised 25bp on 2026-11-20; against it, 3m bill 9.32% (+32bp), 12m bill 9.95% (+95bp)
-rich/cheap: on executed trades, net of the market, a reading of |z| >= 1 has been worth +0.1bp over the next 10 trading days (t 0.0, 1,387 cases): not distinguishable from nothing
+vs executed trades: -4.0bp bias over 14 trades on 2026-12-30
+execution: trades printing 1bp cheaper than the quote mid over the last 20 days (n=118)
+dealing: expect trades 2bp below the quote mid (last 2 trading days of trades, to 2026-12-30); half of next-day trades have landed within 7bp of the deal column, four in five within 17bp
+policy: OPR 9.00% (corridor 8.50-9.50), raised 25bp on 2026-11-20; against it, 3m bill 9.31% (+31bp), 12m bill 9.94% (+94bp)
+rich/cheap: on executed trades, net of the market, a reading of |z| >= 1 has been worth +0.0bp over the next 10 trading days (t -0.0, 1,392 cases): not distinguishable from nothing
 risk: over 20 trading days executed yields have moved 1.6x as much as the screen (55bp against 33bp, 1 sd, median often-traded bond)
-funding: 9.95% = 9.90% 12m bill + 5bp (bill as of 2026-12-24)
-bills: 2026-12-22: 3m 9.32% (-2), 6m 9.43% (+0), 12m 9.95% (+0); Rs 49bn taken of 60bn offered, bids 3.0x; Rs 17bn more in phase II, Rs 66bn in all
-  next: 2026-12-30, Rs 80bn offered (3m 40, 6m 20, 12m 20)
+funding: 10.00% = 9.95% 12m bill + 5bp
+bills: 2026-12-30: 3m 9.31% (-1), 6m 9.42% (-1), 12m 9.94% (-1); Rs 55bn taken of 80bn offered, bids 1.5x
   tested: bond yields have moved the bills' way in the week BEFORE each auction (rank correlation +0.40); trading bonds the bills' way from the day after the result to a week after the auction has made -2.9bp (t -0.7, 42 auctions): not a signal
 
 === CORE BOOK — 7 auction benchmark(s), actually trading ===
 
 cheapest at the top, richest at the bottom
   series               quote    traded   deal   resid     gap      z   b/o  carry  roll  per dur   Rs bn  days   auction  cover
-  11.00%2029A          10.88  11.00/1d  10.99   +3.0     +8.1    1.9    17     94   +84       80    39.5    21       19d   2.3x
-  11.00%2030A          11.09  11.12/1d  11.12   +1.6~    +3.5    1.6    11    116   +88       75    13.8    14       62d   2.4x
-  11.50%2032A          11.67  11.71/1d  11.70   -4.1     +2.1    0.5    13    173   +80       60    68.0    29       19d   2.4x
-  12.00%2031A          11.38 11.45/23d  11.40  -11.2     -2.3   -0.4    12    145   +85       63    15.6    16       78d   3.5x
-  10.00%2030A          11.11  11.15/1d  11.13   -3.2     -3.9   -1.5    14    117   +87       73    17.6    24      110d   1.5x
-  11.70%2034A          11.96  11.91/1d  11.90   -3.5     -6.1   -1.8    15    203   +66       55    66.2    33       19d   2.8x
-  10.85%2036A          12.07  11.91/1d  11.90  -13.8    -14.4   -2.3    16    213   +54       49    22.3    29       62d   1.8x
+  11.00%2029A          10.88     10.99  10.99   +3.0     +8.1    1.9    17     86   +84       76    41.1    22       19d   2.3x
+  11.00%2030A          11.09     11.05  11.05   +1.6~    +3.5    1.6    11    108   +89       72    13.9    15       62d   2.4x
+  11.50%2032A          11.67     11.65  11.65   -4.1     +2.1    0.5    13    165   +80       58    70.0    30       19d   2.4x
+  12.00%2031A          11.38 11.45/23d  11.37  -11.2     -2.3   -0.4    12    137   +85       61    15.6    16       78d   3.5x
+  10.00%2030A          11.11     11.14  11.14   -3.2     -3.9   -1.5    14    109   +87       70    19.2    25      110d   1.5x
+  11.70%2034A          11.96     11.91  11.91   -3.5     -6.1   -1.8    15    194   +66       53    66.7    34       19d   2.8x
+  10.85%2036A          12.07  11.91/1d  11.94  -13.8    -14.4   -2.3    16    205   +54       47    22.3    29       62d   1.8x
 
 === ALSO TRADING — 10 liquid, but not on the run ===
 
 cheap to their own norm
   series               quote    traded   deal   resid     gap      z   b/o   Rs bn  days
-  11.00%2029B          10.94  10.99/1d  10.98   -0.4~    +6.5    1.6    14    20.4    17
-  9.50%2030A           11.04 11.10/14d  11.06   +2.9     +3.2    1.3    12    16.1    17
-  9.00%2033B           11.87  11.81/1d  11.80   +0.9~    +1.7    0.5    17    28.4    21
-  11.20%2033           11.77  11.87/1d  11.86   +4.4     +0.9    0.2    10     8.6    14
+  11.00%2029B          10.94     11.00  11.00   -0.4~    +6.5    1.6    14    21.4    18
+  9.50%2030A           11.04 11.10/14d  11.03   +2.9     +3.2    1.3    12    16.1    17
+  9.00%2033B           11.87     11.76  11.76   +0.9~    +1.7    0.5    17    29.5    22
+  11.20%2033           11.77  11.87/1d  11.83   +4.4     +0.9    0.2    10     8.6    14
 
 rich to their own norm
   series               quote    traded   deal   resid     gap      z   b/o   Rs bn  days
-  10.75%2034A          11.93  11.91/1d  11.90   -2.6     -4.6   -1.8    14     6.8    14
-  11.00%2030B          11.18  11.32/1d  11.31   -1.9~    -2.3   -1.1    12    33.3    30
+  10.75%2034A          11.93     11.85  11.85   -2.6     -4.6   -1.8    14     6.9    15
+  11.00%2030B          11.18     11.15  11.15   -1.9~    -2.3   -1.1    12    33.4    31
   11.60%2031A          11.28  11.26/1d  11.25   -1.0~    -3.7   -0.7    10     9.9    14
-  9.00%2028B           10.30  10.40/2d  10.35   +3.5~    -1.8   -0.6    22     6.8    10
+  9.00%2028B           10.30  10.40/2d  10.32   +3.5~    -1.8   -0.6    22     6.8    10
 
 SWITCH CANDIDATES — both legs in the core book; buy the cheap, sell the rich
   buy                 sell                     gap      z   cost    exp  verdict
@@ -76,7 +74,7 @@ on each leg | exp = historical 10-day reversion at this z
 carry = entry yield less funding, bp p.a. | roll = price gain from ageing down
 the curve | per dur = the two together per year of duration, which is the only
 one of them that is not mostly a bet on duration
-Rs bn / days = turnover and days traded over the 60 days to 2026-12-29 — the last day
+Rs bn / days = turnover and days traded over the 60 days to 2026-12-30 — the last day
 whose trade file has published. The quote columns run to 2026-12-30; the two feeds
 publish on different clocks.
 auction = days since it was last sold | * = inside the 14-day post-auction window
